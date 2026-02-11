@@ -1,0 +1,74 @@
+# 游戏机制配置
+game:
+  name: "无名江湖"
+  version: "1.0.0"
+  dsl_version: "1.0"
+  
+  # 等级系统
+  level:
+    max_level: 100
+    exp_formula: "base * (1.5 ^ (level - 1))"
+    base_exp: 100
+    
+  # 属性成长
+  attributes:
+    hp_per_level: 10
+    mp_per_level: 5
+    attack_per_level: 2
+    defense_per_level: 1
+    
+  # 重生机制
+  respawn:
+    location: "newbie_village"
+    hp_percent: 0.5
+    mp_percent: 0.5
+    
+  # 离线保护
+  offline:
+    standby_duration: 300     # 5分钟
+    
+  # 战斗系统
+  combat:
+    type: "round"
+    max_rounds: 50
+    flee_chance: 0.3
+    
+    damage_formula:
+      base: "attacker.attack - defender.defense"
+      variance: 0.2
+      crit_chance: 0.1
+      crit_multiplier: 2.0
+      
+    rewards:
+      exp_formula: "enemy.level * 10"
+      gold_formula: "enemy.level * 2"
+      
+  # PK系统（简化版）
+  pk:
+    enabled: true
+    require_consent: true
+    level_diff_limit: 10
+    safe_zones:
+      - "newbie_village"
+      - "shaolin_temple"
+      - "wudang_hall"
+      
+  # 帮派系统（简化版）
+  guild:
+    enabled: true
+    create_level: 20
+    create_cost: 1000
+    max_members: 50
+    max_name_length: 10
+    
+  # LLM配置
+  llm:
+    enabled: true
+    timeout: 5
+    max_context_length: 2000
+    
+    scenarios:
+      npc_dialogue: true
+      combat_narrative: true
+      world_event: true
+      quest_narrative: true

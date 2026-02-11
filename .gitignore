@@ -1,0 +1,63 @@
+# binaries
+bin/
+dist/
+
+# Go build/test artifacts
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+*.a
+*.o
+*.obj
+coverage.txt
+coverage.html
+
+# dependencies/workspace
+vendor/
+go.work
+go.work.sum
+
+# env/config secrets
+.env
+.env.local
+*.local
+*.key
+*.pem
+*.crt
+*.p12
+*.pfx
+secrets/
+credentials/
+
+# runtime data
+logs/
+*.log
+data/*.db
+data/*.sqlite
+data/*.sqlite3
+*.db
+*.sqlite
+*.sqlite3
+
+# OS/editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# temp/backup
+tmp/
+temp/
+*.tmp
+*.bak
+*.backup
+*.orig
+
+# profiling
+*.prof
+*.pprof

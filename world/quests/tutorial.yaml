@@ -1,0 +1,96 @@
+# 新手引导任务
+quest:
+  id: "tutorial"
+  name: "初入江湖"
+  description: "老沈似乎有话要对你说..."
+  
+  # 前置条件
+  prerequisites:
+    level:
+      min: 1
+      max: 5
+    completed: []
+    factions: []
+    
+  # 任务阶段
+  stages:
+    - id: "talk_laoshen"
+      name: "酒馆对话"
+      description: "与洛阳酒馆的老沈对话"
+      type: "talk"
+      
+      conditions:
+        - type: "npc_dialogue"
+          npc_id: "laoshen"
+          
+      actions:
+        - type: "dialogue"
+          npc_id: "laoshen"
+          text: "年轻人，江湖险恶，你可要小心啊。不如先去练功场练练身手？"
+          
+      next_stage: "go_training"
+      
+    - id: "go_training"
+      name: "前往练功场"
+      description: "前往洛阳城外的练功场"
+      type: "move"
+      
+      conditions:
+        - type: "location"
+          location_id: "training_ground"
+          
+      actions:
+        - type: "narrative"
+          text: "你来到了练功场，这里有一些木人桩供人练习。"
+          
+      next_stage: "defeat_dummy"
+      
+    - id: "defeat_dummy"
+      name: "击败木人桩"
+      description: "击败练功场上的木人桩"
+      type: "combat"
+      
+      conditions:
+        - type: "combat_win"
+          target: "wood_dummy"
+          count: 1
+          
+      actions:
+        - type: "combat"
+          target: "wood_dummy"
+          narrative_start: "你摆开架势，准备和木人桩过招。"
+          
+      next_stage: "return_laoshen"
+      
+    - id: "return_laoshen"
+      name: "回报老沈"
+      description: "回到洛阳酒馆向老沈汇报"
+      type: "talk"
+      
+      conditions:
+        - type: "npc_dialogue"
+          npc_id: "laoshen"
+          
+      actions:
+        - type: "dialogue"
+          npc_id: "laoshen"
+          text: "不错不错，少侠果然是可造之材。这把剑送给你，希望你在江湖上能有所作为。"
+          
+  # 任务奖励
+  rewards:
+    exp: 100
+    gold: 50
+    items:
+      - id: "beginner_sword"
+        quantity: 1
+    reputation:
+      laoshen: 10
+      
+  # 失败条件
+  fail_conditions: []
+  
+  # 时间限制（0表示无限制）
+  time_limit: 0
+  
+  # 可重复
+  repeatable: false

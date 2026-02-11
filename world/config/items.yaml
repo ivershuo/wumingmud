@@ -1,0 +1,146 @@
+# 物品配置
+items:
+  # 消耗品
+  health_potion:
+    id: "health_potion"
+    name: "金疮药"
+    description: "常见的疗伤药，可恢复少量生命值"
+    type: "consumable"
+    
+    effects:
+      - type: "heal_hp"
+        value: 50
+        
+    stackable: true
+    max_stack: 99
+    
+  mana_potion:
+    id: "mana_potion"
+    name: "回气丹"
+    description: "可以恢复内力的药丸"
+    type: "consumable"
+    
+    effects:
+      - type: "heal_mp"
+        value: 50
+        
+    stackable: true
+    max_stack: 99
+    
+  # 武器
+  beginner_sword:
+    id: "beginner_sword"
+    name: "新手剑"
+    description: "一把普通的铁剑，适合初学者使用"
+    type: "weapon"
+    
+    equipment:
+      slot: "hand"
+      
+    attributes:
+      attack: 10
+      
+    requirements:
+      level: 1
+      
+  wooden_sword:
+    id: "wooden_sword"
+    name: "木剑"
+    description: "练功用的木剑，伤害力较低"
+    type: "weapon"
+    
+    equipment:
+      slot: "hand"
+      
+    attributes:
+      attack: 5
+      
+    requirements:
+      level: 1
+      
+  # 防具
+  cloth_armor:
+    id: "cloth_armor"
+    name: "布衣"
+    description: "普通的布衣，提供基本的防护"
+    type: "armor"
+    
+    equipment:
+      slot: "body"
+      
+    attributes:
+      defense: 5
+      
+    requirements:
+      level: 1
+      
+  beginner_armor:
+    id: "beginner_armor"
+    name: "新手护甲"
+    description: "简易的护甲，提供一定的防护"
+    type: "armor"
+    
+    equipment:
+      slot: "body"
+      
+    attributes:
+      defense: 10
+      max_hp: 20
+      
+    requirements:
+      level: 1
+      
+  # 门派装备
+  shaolin_robe:
+    id: "shaolin_robe"
+    name: "少林僧袍"
+    description: "少林弟子常穿的僧袍"
+    type: "armor"
+    
+    equipment:
+      slot: "body"
+      
+    attributes:
+      defense: 20
+      max_hp: 50
+      
+    requirements:
+      level: 10
+      faction: "shaolin"
+      
+  wudang_robe:
+    id: "wudang_robe"
+    name: "武当道袍"
+    description: "武当弟子常穿的道袍"
+    type: "armor"
+    
+    equipment:
+      slot: "body"
+      
+    attributes:
+      defense: 15
+      max_mp: 30
+      
+    requirements:
+      level: 10
+      faction: "wudang"
+      
+  # 任务物品
+  letter:
+    id: "letter"
+    name: "密信"
+    description: "一封密封的信件，看起来很重要"
+    type: "quest"
+    
+    quest_bind: "tutorial"
+    
+    stackable: false
+    
+  herbs:
+    id: "herbs"
+    name: "草药"
+    description: "常见的药材，可用于炼药"
+    type: "material"
+    
+    stackable: true
+    max_stack: 99

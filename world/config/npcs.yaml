@@ -1,0 +1,91 @@
+# NPC配置
+npcs:
+  laoshen:
+    id: "laoshen"
+    name: "老沈"
+    title: "酒馆掌柜"
+    description: "一位看起来很和蔼的老者，眼神中透着精明"
+    level: 50
+    hp: 1000
+    faction: "neutral"
+    location: "luoyang_city"
+    
+    dialogue:
+      greetings:
+        - "客官，喝点什么？"
+        - "今天天气不错啊。"
+        - "老朽这里有上好的女儿红。"
+        
+      topics:
+        "任务":
+          - "江湖上最近不太平，少侠可有兴趣帮忙？"
+          - "老朽这里倒是有件事想拜托少侠。"
+        "江湖":
+          - "这江湖啊，水深着呢。"
+          - "少侠年纪轻轻，行事要多加小心。"
+        "武功":
+          - "老朽只是个开酒馆的，不懂武功。"
+          - "不过听说少林的易筋经很厉害。"
+      
+      quests:
+        tutorial:
+          start: "少侠初入江湖，老朽倒是可以指点一二..."
+          progress: "少侠加油，这江湖还等着你去闯荡呢。"
+          complete: "不错不错，少侠果然是可造之材。"
+          
+    functions:
+      - "heal"
+      - "storage"
+      - "quest_giver"
+      
+    is_key_npc: true
+    
+    personality:
+      traits: ["wise", "friendly", "mysterious"]
+      background: "年轻时曾游历江湖，见识广博"
+      speech_style: "说话慢条斯理，喜欢引用典故"
+      
+  merchant:
+    id: "merchant"
+    name: "王掌柜"
+    title: "杂货商人"
+    description: "一个满脸堆笑的商人"
+    level: 10
+    location: "luoyang_city"
+    
+    dialogue:
+      greetings:
+        - "客官，来看看有什么需要的？"
+        - "本店应有尽有，价格公道！"
+        
+    functions:
+      - "shop"
+      
+    shop:
+      items:
+        - id: "health_potion"
+          price: 50
+          stock: 100
+          restock_time: 3600
+        - id: "mana_potion"
+          price: 50
+          stock: 100
+          restock_time: 3600
+          
+  village_elder:
+    id: "village_elder"
+    name: "村长"
+    title: "新手村村长"
+    description: "一位慈祥的老人，守护着这个村庄"
+    level: 30
+    location: "newbie_village"
+    
+    dialogue:
+      greetings:
+        - "年轻人，欢迎来到新手村。"
+        - "这里是一个安全的地方，你可以在这里熟悉江湖。"
+        
+    functions:
+      - "quest_giver"
+      
+    is_key_npc: true

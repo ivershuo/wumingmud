@@ -1,0 +1,82 @@
+# 地图配置
+locations:
+  newbie_village:
+    id: "newbie_village"
+    name: "新手村"
+    description: |
+      一个宁静的小村庄，炊烟袅袅。
+      这里是初入江湖的侠客们的起点，村长和村民们都很友好。
+    type: "safe"
+    
+    exits:
+      east:
+        target: "luoyang_city"
+        description: "一条通往洛阳的大路"
+        
+    features:
+      - "respawn_point"
+      - "newbie_protection"
+      
+    npcs:
+      - "village_elder"
+      - "village_guard"
+      
+  luoyang_city:
+    id: "luoyang_city"
+    name: "洛阳城"
+    description: |
+      繁华的洛阳城，人来人往，车水马龙。
+      这里是中原的交通枢纽，也是各路英雄聚集之地。
+      街道两旁店铺林立，酒旗飘扬。
+    type: "safe"
+    
+    exits:
+      west:
+        target: "newbie_village"
+      north:
+        target: "north_gate"
+      east:
+        target: "east_market"
+        
+    npcs:
+      - "laoshen"
+      - "merchant"
+      - "city_guard"
+      
+  shaolin_temple:
+    id: "shaolin_temple"
+    name: "少林寺"
+    description: |
+      千年古刹，庄严肃穆。
+      钟声悠扬，香火缭绕。
+      这里是天下武学的圣地，无数武林人士向往的修行之地。
+    type: "safe"
+    
+    exits:
+      south:
+        target: "shaolin_gate"
+        
+    npcs:
+      - "abbot"
+      - "master_hui"
+      
+  wild_forest:
+    id: "wild_forest"
+    name: "野狼林"
+    description: |
+      阴森的树林，不时传来阵阵狼嚎。
+      这里是洛阳城外的一片荒地，常有野兽出没。
+      建议新手不要单独前往。
+    type: "dangerous"
+    
+    exits:
+      south:
+        target: "luoyang_city"
+        
+    npcs: []
+    
+    mobs:
+      - id: "wolf"
+        name: "野狼"
+        level: 3
+        respawn_time: 60

@@ -1,0 +1,82 @@
+# 门派配置
+factions:
+  shaolin:
+    id: "shaolin"
+    name: "少林派"
+    description: "天下武功出少林，佛门武学正宗"
+    alignment: "lawful_good"
+    reputation: 50
+    
+    requirements:
+      min_level: 1
+      max_evil_reputation: -20
+      quests:
+        - "shaolin_entrance"
+        
+    skills:
+      - id: "shaolin_fist"
+        name: "少林拳法"
+        level_required: 1
+        description: "少林入门拳法"
+        
+      - id: "yi_jin_jing"
+        name: "易筋经"
+        level_required: 30
+        description: "少林镇派内功"
+        
+    headquarters: "shaolin_temple"
+    
+    relations:
+      wudang: 30
+      beggars: 20
+      court: -10
+      
+  wudang:
+    id: "wudang"
+    name: "武当派"
+    description: "道家武学，以柔克刚，讲究以静制动"
+    alignment: "neutral_good"
+    reputation: 50
+    
+    requirements:
+      min_level: 1
+      quests:
+        - "wudang_entrance"
+        
+    skills:
+      - id: "tai_chi"
+        name: "太极拳"
+        level_required: 1
+        description: "武当入门拳法，以柔克刚"
+        
+    headquarters: "wudang_mountain"
+    
+    relations:
+      shaolin: 30
+      beggars: 10
+      court: 0
+      
+  beggars:
+    id: "beggars"
+    name: "丐帮"
+    description: "天下第一大帮，弟子遍布江湖"
+    alignment: "chaotic_good"
+    reputation: 50
+    
+    requirements:
+      min_level: 1
+      quests:
+        - "beggars_entrance"
+        
+    skills:
+      - id: "dog_beating"
+        name: "打狗棒法"
+        level_required: 20
+        description: "丐帮绝学"
+        
+    headquarters: "beggars_gathering"
+    
+    relations:
+      shaolin: 20
+      wudang: 10
+      court: -20

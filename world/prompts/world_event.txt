@@ -1,0 +1,16 @@
+当前世界状态：
+- 天数：{{world.day}}
+- 紧张度：{{world.global_tension}}/100
+- 主要冲突：{{world.main_conflict}}
+
+活跃势力：
+{{#each factions}}
+- {{name}}：{{description}}（势力值{{power}}）
+{{/each}}
+
+最近事件：
+{{#each recent_events}}
+- {{date}}: {{description}}
+{{/each}}
+
+请生成一个符合当前世界状态的江湖传闻或事件，30字以内。

@@ -1,0 +1,12 @@
+场景：{{location.name}}
+回合：{{round.current}}/{{round.max}}
+
+攻击者：{{attacker.name}}（{{attacker.faction}}）
+防御者：{{defender.name}}（{{defender.faction}}）
+
+攻击方式：{{action.name}}
+造成伤害：{{damage}}
+是否暴击：{{is_crit}}
+剩余生命：{{defender.hp}}/{{defender.max_hp}}
+
+请生成一段武侠风格的战斗描述，突出动作和氛围，50字以内。
