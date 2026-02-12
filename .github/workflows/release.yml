@@ -1,0 +1,102 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.goos }}-${{ matrix.goarch }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+          - goos: darwin
+            goarch: amd64
+          - goos: darwin
+            goarch: arm64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Download dependencies
+        run: go mod download
+
+      - name: Build package
+        env:
+          VERSION: ${{ github.ref_name }}
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          set -euo pipefail
+
+          APP_NAME="wumingmud"
+
+          PKG_DIR="dist/pkg_${GOOS}_${GOARCH}"
+          mkdir -p "${PKG_DIR}"
+
+          CGO_ENABLED=0 go build -trimpath \
+            -ldflags "-s -w -X main.Version=${VERSION}" \
+            -o "${PKG_DIR}/${APP_NAME}" \
+            ./cmd/main.go
+
+          cp README.md "${PKG_DIR}/"
+          cp .env.example "${PKG_DIR}/"
+          cp -r config "${PKG_DIR}/config"
+          cp -r world "${PKG_DIR}/world"
+          cp -r deploy "${PKG_DIR}/deploy"
+
+          mkdir -p dist/out
+          ARCHIVE_BASE="${APP_NAME}_${VERSION}_${GOOS}_${GOARCH}"
+          if [ "${GOOS}" = "windows" ]; then
+            (cd "${PKG_DIR}" && zip -r "../out/${ARCHIVE_BASE}.zip" .)
+          else
+            tar -C "${PKG_DIR}" -czf "dist/out/${ARCHIVE_BASE}.tar.gz" .
+          fi
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/out/*
+          if-no-files-found: error
+
+  release:
+    name: Publish Release
+    runs-on: ubuntu-latest
+    needs: build
+
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist/releases
+
+      - name: Generate checksums
+        run: |
+          set -euo pipefail
+          cd dist/releases
+          sha256sum * > checksums.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/releases/*
+          generate_release_notes: true
