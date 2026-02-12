@@ -42,6 +42,36 @@ locations:
       - "laoshen"
       - "merchant"
       - "city_guard"
+
+  north_gate:
+    id: "north_gate"
+    name: "洛阳北门"
+    description: |
+      高大的城门巍然矗立，城砖上留有风霜痕迹。
+      往来行旅在此出入，守军巡查不辍。
+    type: "safe"
+
+    exits:
+      south:
+        target: "luoyang_city"
+
+    npcs:
+      - "city_guard"
+
+  east_market:
+    id: "east_market"
+    name: "东市"
+    description: |
+      市集喧闹，叫卖声此起彼伏。
+      各色货摊沿街排开，江湖客常在此补给盘缠。
+    type: "safe"
+
+    exits:
+      west:
+        target: "luoyang_city"
+
+    npcs:
+      - "merchant"
       
   shaolin_temple:
     id: "shaolin_temple"
@@ -59,6 +89,20 @@ locations:
     npcs:
       - "abbot"
       - "master_hui"
+
+  shaolin_gate:
+    id: "shaolin_gate"
+    name: "少林山门"
+    description: |
+      山门外古木参天，石阶蜿蜒向下。
+      往来香客与武林人士在此驻足整衣，心生敬意。
+    type: "safe"
+
+    exits:
+      north:
+        target: "shaolin_temple"
+
+    npcs: []
       
   wild_forest:
     id: "wild_forest"

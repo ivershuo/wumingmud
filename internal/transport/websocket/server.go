@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand"
+	"net"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +41,8 @@ var upgrader = websocket.Upgrader{
 type Server struct {
 	engine         *engine.Engine
 	llmClient      *llm.Client
+	llmTimeout     time.Duration
+	httpServer     *http.Server
 	rng            *rand.Rand
 	sessions       map[string]*Session
 	sessionsMu     sync.RWMutex
@@ -94,7 +98,19 @@ type locationExit struct {
 
 func NewServer(eng *engine.Engine, sessionTimeout int) *Server {
 	var llmClient *llm.Client
+	llmTimeout := 8 * time.Second
+	llmReady := false
+	llmProvider := ""
+	llmModel := ""
+	llmBaseURL := ""
+	llmEnabled := false
+	llmHasAPIKey := false
 	if cfg := config.Get(); cfg != nil {
+		llmProvider = cfg.LLM.Provider
+		llmModel = cfg.LLM.Model
+		llmBaseURL = cfg.LLM.BaseURL
+		llmEnabled = cfg.LLM.Enabled
+		llmHasAPIKey = strings.TrimSpace(cfg.LLM.APIKey) != ""
 		llmClient = llm.NewClient(&llm.Config{
 			Enabled:     cfg.LLM.Enabled,
 			Provider:    cfg.LLM.Provider,
@@ -105,11 +121,26 @@ func NewServer(eng *engine.Engine, sessionTimeout int) *Server {
 			MaxTokens:   cfg.LLM.MaxTokens,
 			Temperature: cfg.LLM.Temperature,
 		})
+		if cfg.LLM.Timeout > 0 {
+			llmTimeout = time.Duration(cfg.LLM.Timeout) * time.Second
+		}
+		llmReady = cfg.LLM.Enabled && llmHasAPIKey
 	}
+	observability.Info(context.Background(), "llm.init", observability.Fields{
+		"component":       "transport",
+		"llm_ready":       llmReady,
+		"llm_enabled":     llmEnabled,
+		"llm_has_api_key": llmHasAPIKey,
+		"llm_provider":    llmProvider,
+		"llm_model":       llmModel,
+		"llm_base_url":    llmBaseURL,
+		"llm_timeout_ms":  llmTimeout.Milliseconds(),
+	})
 
 	return &Server{
 		engine:         eng,
 		llmClient:      llmClient,
+		llmTimeout:     llmTimeout,
 		rng:            rand.New(rand.NewSource(time.Now().UnixNano())),
 		sessions:       make(map[string]*Session),
 		playerToConn:   make(map[string]*Session),
@@ -117,7 +148,7 @@ func NewServer(eng *engine.Engine, sessionTimeout int) *Server {
 	}
 }
 
-func (s *Server) Start(port int) error {
+func (s *Server) Start(host string, port int) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", s.handleWebSocket)
 	mux.HandleFunc("/api/auth/login", s.handleLogin)
@@ -127,20 +158,47 @@ func (s *Server) Start(port int) error {
 		_, _ = w.Write([]byte("ok"))
 	})
 
-	addr := fmt.Sprintf(":%d", port)
+	if host == "" {
+		host = "0.0.0.0"
+	}
+	addr := net.JoinHostPort(host, strconv.Itoa(port))
+
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+
 	observability.Info(context.Background(), "server.listen", observability.Fields{
 		"component": "transport",
 		"addr":      addr,
 	})
-	return http.ListenAndServe(addr, observability.HTTPTraceMiddleware(mux))
+	s.httpServer = &http.Server{
+		Addr:              addr,
+		Handler:           observability.HTTPTraceMiddleware(mux),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	return s.httpServer.Serve(ln)
 }
 
 func (s *Server) Stop() error {
-	s.sessionsMu.Lock()
+	// 不做优雅重启：直接关闭监听并断开会话，避免长连接阻塞停机。
+	if s.httpServer != nil {
+		if err := s.httpServer.Close(); err != nil && err != http.ErrServerClosed {
+			return err
+		}
+	}
+
+	s.sessionsMu.RLock()
+	sessions := make([]*Session, 0, len(s.sessions))
 	for _, session := range s.sessions {
+		sessions = append(sessions, session)
+	}
+	s.sessionsMu.RUnlock()
+
+	for _, session := range sessions {
 		s.unregisterSession(session)
 	}
-	s.sessionsMu.Unlock()
+
 	return nil
 }
 
@@ -648,6 +706,11 @@ func (s *Server) handlePlayerInput(session *Session, msg ClientMessage) {
 
 func (s *Server) inferIntentWithLLM(session *Session, text string) *inferredIntent {
 	if s.llmClient == nil {
+		observability.Info(s.sessionContext(session), "llm.intent.skipped", observability.Fields{
+			"phase":      "llm_intent",
+			"session_id": session.ID,
+			"reason":     "llm_client_nil",
+		})
 		return nil
 	}
 
@@ -656,11 +719,18 @@ func (s *Server) inferIntentWithLLM(session *Session, text string) *inferredInte
 		"direction 仅 north/south/east/west/up/down 或空字符串；target 用于 npc_talk/quest_accept/combat_attack。" +
 		"输入：" + text
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), s.llmTimeout)
 	defer cancel()
+	start := time.Now()
 
 	out, err := s.llmClient.GenerateWithPrompt(ctx, prompt)
 	if err != nil {
+		observability.Error(s.sessionContext(session), "llm.intent.failed", err, observability.Fields{
+			"phase":        "llm_intent",
+			"session_id":   session.ID,
+			"duration_ms":  time.Since(start).Milliseconds(),
+			"input_length": len([]rune(text)),
+		})
 		return nil
 	}
 
@@ -672,9 +742,105 @@ func (s *Server) inferIntentWithLLM(session *Session, text string) *inferredInte
 
 	var intent inferredIntent
 	if err := json.Unmarshal([]byte(content), &intent); err != nil {
+		observability.Error(s.sessionContext(session), "llm.intent.parse_failed", err, observability.Fields{
+			"phase":       "llm_intent",
+			"session_id":  session.ID,
+			"duration_ms": time.Since(start).Milliseconds(),
+			"raw_output":  content,
+		})
 		return nil
 	}
+	observability.Info(s.sessionContext(session), "llm.intent.success", observability.Fields{
+		"phase":       "llm_intent",
+		"session_id":  session.ID,
+		"duration_ms": time.Since(start).Milliseconds(),
+		"type":        intent.Type,
+		"direction":   intent.Direction,
+		"target":      intent.Target,
+	})
 	return &intent
+}
+
+func (s *Server) buildCombatNarrative(attacker, target *storage.Player, damage int, defeated bool) string {
+	defaultNarrative := fmt.Sprintf("%s 对 %s 发起攻击，造成 %d 点伤害。", attacker.Name, target.Name, damage)
+
+	if s.llmClient == nil {
+		observability.Info(context.Background(), "llm.combat.skipped", observability.Fields{
+			"phase":  "llm_combat",
+			"reason": "llm_client_nil",
+		})
+		return defaultNarrative
+	}
+
+	worldCfg := s.engine.GetWorldConfig()
+	if worldCfg == nil || !worldCfg.Game.LLM.Enabled {
+		observability.Info(context.Background(), "llm.combat.skipped", observability.Fields{
+			"phase":  "llm_combat",
+			"reason": "world_llm_disabled",
+		})
+		return defaultNarrative
+	}
+	if enabled, exists := worldCfg.Game.LLM.Scenarios["combat_narrative"]; exists && !enabled {
+		observability.Info(context.Background(), "llm.combat.skipped", observability.Fields{
+			"phase":  "llm_combat",
+			"reason": "scenario_disabled",
+		})
+		return defaultNarrative
+	}
+
+	defeatedText := "否"
+	if defeated {
+		defeatedText = "是"
+	}
+
+	prompt := fmt.Sprintf(
+		"你是武侠小说文案师，请用金庸武侠风格写一条战斗播报。"+
+			"要求：只输出一句中文，不要解释，不超过50字，突出招式与氛围。"+
+			"攻击者：%s；防御者：%s；伤害：%d；目标是否被击败：%s。",
+		attacker.Name, target.Name, damage, defeatedText,
+	)
+
+	ctx, cancel := context.WithTimeout(context.Background(), s.llmTimeout)
+	defer cancel()
+	start := time.Now()
+
+	out, err := s.llmClient.GenerateWithPrompt(ctx, prompt)
+	if err != nil {
+		observability.Error(context.Background(), "llm.combat.failed", err, observability.Fields{
+			"phase":       "llm_combat",
+			"attacker_id": attacker.ID,
+			"defender_id": target.ID,
+			"duration_ms": time.Since(start).Milliseconds(),
+		})
+		return defaultNarrative
+	}
+
+	narrative := strings.TrimSpace(out)
+	narrative = strings.Trim(narrative, "\"")
+	narrative = strings.ReplaceAll(narrative, "\n", " ")
+	narrative = strings.TrimSpace(narrative)
+	if narrative == "" {
+		observability.Info(context.Background(), "llm.combat.empty", observability.Fields{
+			"phase":       "llm_combat",
+			"attacker_id": attacker.ID,
+			"defender_id": target.ID,
+			"duration_ms": time.Since(start).Milliseconds(),
+		})
+		return defaultNarrative
+	}
+
+	rs := []rune(narrative)
+	if len(rs) > 50 {
+		narrative = string(rs[:50])
+	}
+	observability.Info(context.Background(), "llm.combat.success", observability.Fields{
+		"phase":       "llm_combat",
+		"attacker_id": attacker.ID,
+		"defender_id": target.ID,
+		"duration_ms": time.Since(start).Milliseconds(),
+	})
+
+	return narrative
 }
 
 func (s *Server) dispatchMove(session *Session, msg ClientMessage, direction string) {
@@ -850,7 +1016,7 @@ func (s *Server) handleCombatAttack(session *Session, msg ClientMessage) {
 		return
 	}
 
-	narrative := fmt.Sprintf("%s 对 %s 发起攻击，造成 %d 点伤害。", attacker.Name, target.Name, damage)
+	narrative := s.buildCombatNarrative(attacker, target, damage, defeated)
 	s.sendCombatRound(session, target, damage, narrative)
 	s.sendCombatRound(targetSession, target, damage, narrative)
 	s.broadcastRoomChat(attacker.LocationID, "system", "战斗", narrative)

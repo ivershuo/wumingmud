@@ -66,6 +66,7 @@ func NewClient(cfg *Config) *Client {
 		httpClient: &http.Client{
 			Timeout: cfg.Timeout,
 			Transport: &http.Transport{
+				Proxy:               http.ProxyFromEnvironment,
 				MaxIdleConns:        10,
 				MaxIdleConnsPerHost: 100,
 				IdleConnTimeout:     90 * time.Second,

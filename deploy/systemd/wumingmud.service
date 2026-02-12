@@ -1,0 +1,23 @@
+[Unit]
+Description=WumingMUD Backend Service
+After=network.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=wumingmud
+Group=wumingmud
+WorkingDirectory=/opt/wumingmud
+ExecStart=/opt/wumingmud/bin/wumingmud --config-dir /opt/wumingmud/config --world-dir /opt/wumingmud/world --env-file /etc/wumingmud/wumingmud.env
+EnvironmentFile=-/etc/wumingmud/wumingmud.env
+Restart=on-failure
+RestartSec=5s
+LimitNOFILE=65535
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/wumingmud/data /opt/wumingmud/logs
+
+[Install]
+WantedBy=multi-user.target
