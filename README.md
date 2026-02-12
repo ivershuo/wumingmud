@@ -122,4 +122,3 @@ go run cmd/main.go
 - 将数据库与日志目录放在独立可写路径（如 `/opt/wumingmud/data`、`/opt/wumingmud/logs`）
 - 优先把日志输出到 `stdout` 并交给 `journald`/`systemd` 管理
 - 使用 `http://127.0.0.1:8080/healthz` 作为基础健康检查
-- 重启行为：现有优雅停机会先停止接收新连接，再关闭现有连接；WebSocket 仍可能断线，建议客户端实现自动重连
