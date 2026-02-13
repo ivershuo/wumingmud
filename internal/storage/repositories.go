@@ -198,6 +198,79 @@ func (r *QuestRepository) HasCompletedQuest(playerID, questID string) bool {
 	return count > 0
 }
 
+type InventoryRepository struct {
+	db *DB
+}
+
+func NewInventoryRepository(db *DB) *InventoryRepository {
+	return &InventoryRepository{db: db}
+}
+
+func (r *InventoryRepository) AddItem(playerID, itemID string, quantity int, stackable bool, maxStack int) error {
+	if quantity <= 0 {
+		return nil
+	}
+	if !stackable {
+		for i := 0; i < quantity; i++ {
+			if err := r.db.Create(&InventoryItem{
+				ID:       uuid.NewString(),
+				PlayerID: playerID,
+				ItemID:   itemID,
+				Quantity: 1,
+			}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	if maxStack <= 0 {
+		maxStack = 99
+	}
+
+	left := quantity
+	var stacks []InventoryItem
+	if err := r.db.Where("player_id = ? AND item_id = ? AND equipped = ?", playerID, itemID, false).Find(&stacks).Error; err != nil {
+		return err
+	}
+
+	for i := range stacks {
+		if left <= 0 {
+			break
+		}
+		room := maxStack - stacks[i].Quantity
+		if room <= 0 {
+			continue
+		}
+		add := room
+		if left < add {
+			add = left
+		}
+		stacks[i].Quantity += add
+		left -= add
+		if err := r.db.Save(&stacks[i]).Error; err != nil {
+			return err
+		}
+	}
+
+	for left > 0 {
+		qty := maxStack
+		if left < qty {
+			qty = left
+		}
+		if err := r.db.Create(&InventoryItem{
+			ID:       uuid.NewString(),
+			PlayerID: playerID,
+			ItemID:   itemID,
+			Quantity: qty,
+		}).Error; err != nil {
+			return err
+		}
+		left -= qty
+	}
+	return nil
+}
+
 type ChatRepository struct {
 	db *DB
 }

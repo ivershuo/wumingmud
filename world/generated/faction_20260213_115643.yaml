@@ -1,0 +1,46 @@
+factions:
+  - id: ming_jiao
+    name: 明教
+    description: 源自波斯的教派，行事诡秘，武功独特，常被中原武林视为魔教。教众信奉光明，行事亦正亦邪，与中原各大门派关系复杂。
+    reputation_levels:
+      - level: -100
+        name: 死敌
+      - level: -50
+        name: 敌对
+      - level: 0
+        name: 中立
+      - level: 50
+        name: 友善
+      - level: 100
+        name: 崇敬
+    initial_reputation: -30
+  - id: emei_pai
+    name: 峨眉派
+    description: 由一代宗师郭襄女侠所创，门下多为女弟子，剑法精妙，亦融合了佛家武学精髓。行事正派，在武林中享有清誉。
+    reputation_levels:
+      - level: -100
+        name: 死敌
+      - level: -50
+        name: 厌恶
+      - level: 0
+        name: 中立
+      - level: 50
+        name: 友善
+      - level: 100
+        name: 敬仰
+    initial_reputation: 20
+  - id: xingxiu_pai
+    name: 星宿派
+    description: 星宿老仙丁春秋所创，门派武功以毒功和化功大法闻名，手段阴狠毒辣。门下弟子惯于阿谀奉承，为中原武林所不齿。
+    reputation_levels:
+      - level: -100
+        name: 死敌
+      - level: -50
+        name: 敌对
+      - level: 0
+        name: 忌惮
+      - level: 50
+        name: 同流
+      - level: 100
+        name: 嫡传
+    initial_reputation: -50

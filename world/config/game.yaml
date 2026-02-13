@@ -1,7 +1,7 @@
 # 游戏机制配置
 game:
   name: "无名江湖"
-  version: "1.0.0"
+  version: "0.1.0"
   dsl_version: "1.0"
   
   # 等级系统

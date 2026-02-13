@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/ivershuo/wumingmud/internal/auth"
 	"github.com/ivershuo/wumingmud/internal/observability"
 	"github.com/ivershuo/wumingmud/internal/storage"
 	"gorm.io/gorm"
@@ -60,9 +61,40 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if player.Password != req.Password {
-		s.writeAuthError(w, r, http.StatusUnauthorized, "invalid_credentials", "用户名或密码错误")
-		return
+	switch {
+	case auth.IsHashedPassword(player.Password):
+		if !auth.VerifyPassword(req.Password, player.Password) {
+			s.writeAuthError(w, r, http.StatusUnauthorized, "invalid_credentials", "用户名或密码错误")
+			return
+		}
+	default:
+		// Backward compatibility: support one-time plaintext login and upgrade to hash.
+		if player.Password != req.Password {
+			s.writeAuthError(w, r, http.StatusUnauthorized, "invalid_credentials", "用户名或密码错误")
+			return
+		}
+		hashed, err := auth.HashPassword(req.Password)
+		if err != nil {
+			observability.Error(r.Context(), "auth.login.password_upgrade_hash_failed", err, observability.Fields{
+				"phase":     "auth_http",
+				"player_id": player.ID,
+			})
+			s.writeAuthError(w, r, http.StatusInternalServerError, "internal_error", "Login failed")
+			return
+		}
+		player.Password = hashed
+		if err := playerRepo.Update(player); err != nil {
+			observability.Error(r.Context(), "auth.login.password_upgrade_save_failed", err, observability.Fields{
+				"phase":     "auth_http",
+				"player_id": player.ID,
+			})
+			s.writeAuthError(w, r, http.StatusInternalServerError, "internal_error", "Login failed")
+			return
+		}
+		observability.Info(r.Context(), "auth.login.password_upgraded", observability.Fields{
+			"phase":     "auth_http",
+			"player_id": player.ID,
+		})
 	}
 
 	session, err := s.createSession(player.ID)
@@ -124,14 +156,35 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	hashedPassword, err := auth.HashPassword(req.Password)
+	if err != nil {
+		observability.Error(r.Context(), "auth.register.hash_password_failed", err, observability.Fields{
+			"phase":    "auth_http",
+			"username": req.Username,
+		})
+		s.writeAuthError(w, r, http.StatusInternalServerError, "internal_error", "Register failed")
+		return
+	}
+
 	player := &storage.Player{
 		ID:         uuid.NewString(),
 		Username:   req.Username,
-		Password:   req.Password,
+		Password:   hashedPassword,
 		Name:       req.Name,
 		Level:      1,
 		LocationID: "newbie_village",
 		Status:     "offline",
+	}
+	if worldCfg := s.engine.GetWorldConfig(); worldCfg != nil {
+		if loc := worldCfg.Game.Respawn.Location; loc != "" {
+			player.LocationID = loc
+		}
+		player.MaxHP = 100
+		player.MaxMP = 50
+		player.Attack = 10
+		player.Defense = 5
+		player.HP = player.MaxHP
+		player.MP = player.MaxMP
 	}
 	if err := playerRepo.Create(player); err != nil {
 		observability.Error(r.Context(), "auth.register.create_player_failed", err, observability.Fields{

@@ -48,17 +48,29 @@ jobs:
 
           PKG_DIR="dist/pkg_${GOOS}_${GOARCH}"
           mkdir -p "${PKG_DIR}"
+          mkdir -p "${PKG_DIR}/bin"
 
           CGO_ENABLED=0 go build -trimpath \
-            -ldflags "-s -w -X main.Version=${VERSION}" \
-            -o "${PKG_DIR}/${APP_NAME}" \
+            -ldflags "-s -w" \
+            -o "${PKG_DIR}/bin/${APP_NAME}" \
             ./cmd/main.go
+
+          CGO_ENABLED=0 go build -trimpath \
+            -ldflags "-s -w" \
+            -o "${PKG_DIR}/bin/worldgen" \
+            ./cmd/worldgen
+
+          CGO_ENABLED=0 go build -trimpath \
+            -ldflags "-s -w" \
+            -o "${PKG_DIR}/bin/worldcheck" \
+            ./cmd/worldcheck
 
           cp README.md "${PKG_DIR}/"
           cp .env.example "${PKG_DIR}/"
           cp -r config "${PKG_DIR}/config"
           cp -r world "${PKG_DIR}/world"
           cp -r deploy "${PKG_DIR}/deploy"
+          cp -r scripts "${PKG_DIR}/scripts"
 
           mkdir -p dist/out
           ARCHIVE_BASE="${APP_NAME}_${VERSION}_${GOOS}_${GOARCH}"

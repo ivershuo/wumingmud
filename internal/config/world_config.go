@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -195,6 +196,7 @@ type ItemConfig struct {
 	Name         string            `yaml:"name"`
 	Description  string            `yaml:"description"`
 	Type         string            `yaml:"type"`
+	Attributes   map[string]int    `yaml:"attributes"`
 	Effects      []ItemEffect      `yaml:"effects"`
 	Stackable    bool              `yaml:"stackable"`
 	MaxStack     int               `yaml:"max_stack"`
@@ -284,7 +286,14 @@ type QuestRewardItem struct {
 }
 
 type QuestFailCondition struct {
-	Type string `yaml:"type"`
+	Type       string `yaml:"type"`
+	NPCID      string `yaml:"npc_id"`
+	LocationID string `yaml:"location_id"`
+	Target     string `yaml:"target"`
+	ItemID     string `yaml:"item_id"`
+	Count      int    `yaml:"count"`
+	Flag       string `yaml:"flag"`
+	Value      bool   `yaml:"value"`
 }
 
 func LoadWorldConfig(worldPath string) (*WorldConfig, error) {
@@ -346,18 +355,30 @@ func LoadWorldConfig(worldPath string) (*WorldConfig, error) {
 	}
 	cfg.Items = itemsWrapper.Items
 
-	questsPath := filepath.Join(worldPath, "quests", "tutorial.yaml")
-	if data, err := os.ReadFile(questsPath); err == nil {
+	questFiles, err := filepath.Glob(filepath.Join(worldPath, "quests", "*.yaml"))
+	if err != nil {
+		return nil, fmt.Errorf("failed to list quest files: %w", err)
+	}
+	for _, questPath := range questFiles {
+		data, err := os.ReadFile(questPath)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read quest file %s: %w", questPath, err)
+		}
+
 		type QuestWrapper struct {
 			Quest QuestConfig `yaml:"quest"`
 		}
 		var wrapper QuestWrapper
-		if err := yaml.Unmarshal(data, &wrapper); err == nil {
-			if cfg.Quests == nil {
-				cfg.Quests = make(map[string]QuestConfig)
-			}
-			cfg.Quests[wrapper.Quest.ID] = wrapper.Quest
+		if err := yaml.Unmarshal(data, &wrapper); err != nil {
+			return nil, fmt.Errorf("failed to parse quest file %s: %w", questPath, err)
 		}
+		if strings.TrimSpace(wrapper.Quest.ID) == "" {
+			continue
+		}
+		if cfg.Quests == nil {
+			cfg.Quests = make(map[string]QuestConfig)
+		}
+		cfg.Quests[wrapper.Quest.ID] = wrapper.Quest
 	}
 
 	if err := validateWorldConfig(cfg); err != nil {

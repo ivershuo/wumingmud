@@ -3,7 +3,9 @@ package websocket
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"math/rand"
 	"net"
 	"net/http"
@@ -12,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
@@ -463,12 +466,16 @@ func (s *Server) handleClientMessage(session *Session, msg ClientMessage) {
 		s.handleInventory(session)
 	case "quest_list":
 		s.handleQuestList(session)
+	case "faction_info":
+		s.handleFactionInfo(session)
 	case "npc_talk":
 		s.handleNPCTalk(session, msg)
 	case "quest_accept":
 		s.handleQuestAccept(session, msg)
 	case "combat_attack":
 		s.handleCombatAttack(session, msg)
+	case "guild_create":
+		s.handleGuildCreate(session, msg)
 	default:
 		observability.Info(s.sessionContext(session), "ws.message.unknown_type", observability.Fields{
 			"phase":        "ws_message",
@@ -501,7 +508,16 @@ func (s *Server) handleMove(session *Session, msg ClientMessage) {
 	exits := s.getLocationExits(player.LocationID)
 	exit, ok := exits[direction]
 	if !ok {
-		s.sendWorldEvent(session, "system", "这个方向没有路。")
+		available := make([]string, 0, len(exits))
+		for dir := range exits {
+			available = append(available, dir)
+		}
+		sort.Strings(available)
+		if len(available) == 0 {
+			s.sendWorldEvent(session, "system", "这个地点没有可用出口。")
+		} else {
+			s.sendWorldEvent(session, "system", "这个方向没有路。可走方向："+strings.Join(available, "、"))
+		}
 		return
 	}
 
@@ -516,6 +532,8 @@ func (s *Server) handleMove(session *Session, msg ClientMessage) {
 	s.broadcastRoomUpdate(oldLocation)
 	s.broadcastRoomUpdate(exit.Target)
 	s.sendWorldEvent(session, "narrative", fmt.Sprintf("你向%s前行。", direction))
+	s.advanceQuestsOnMove(session, exit.Target)
+	s.failQuestsOnEvent(session, "move", map[string]string{"location_id": exit.Target})
 }
 
 func (s *Server) handleChat(session *Session, msg ClientMessage) {
@@ -601,13 +619,21 @@ func (s *Server) handlePlayerInput(session *Session, msg ClientMessage) {
 		s.handleRecall(session)
 		return
 	}
-	if npc := parseNPCFromInput(text); npc != "" {
-		s.dispatchNPCTalk(session, msg, npc)
+	if talk := parseTalkInput(text); talk.Target != "" {
+		s.dispatchNPCTalk(session, msg, talk.Target, talk.Input)
 		return
 	}
 
 	if questID := parseQuestFromInput(text); questID != "" {
 		s.dispatchQuestAccept(session, msg, questID)
+		return
+	}
+	if parseFactionInfoFromInput(text) {
+		s.handleFactionInfo(session)
+		return
+	}
+	if guildName := parseGuildCreateFromInput(text); guildName != "" {
+		s.dispatchGuildCreate(session, msg, guildName)
 		return
 	}
 
@@ -637,6 +663,9 @@ func (s *Server) handlePlayerInput(session *Session, msg ClientMessage) {
 		case "quest_list":
 			s.handleQuestList(session)
 			return
+		case "faction_info":
+			s.handleFactionInfo(session)
+			return
 		case "chat":
 			if strings.TrimSpace(inferred.Content) != "" {
 				s.dispatchChat(session, msg, inferred.Content, "room")
@@ -644,7 +673,7 @@ func (s *Server) handlePlayerInput(session *Session, msg ClientMessage) {
 			}
 		case "npc_talk":
 			if strings.TrimSpace(inferred.Target) != "" {
-				s.dispatchNPCTalk(session, msg, inferred.Target)
+				s.dispatchNPCTalk(session, msg, inferred.Target, inferred.Content)
 				return
 			}
 		case "quest_accept":
@@ -655,6 +684,11 @@ func (s *Server) handlePlayerInput(session *Session, msg ClientMessage) {
 		case "combat_attack":
 			if strings.TrimSpace(inferred.Target) != "" {
 				s.dispatchCombatAttack(session, msg, inferred.Target)
+				return
+			}
+		case "guild_create":
+			if strings.TrimSpace(inferred.Target) != "" {
+				s.dispatchGuildCreate(session, msg, inferred.Target)
 				return
 			}
 		}
@@ -715,7 +749,7 @@ func (s *Server) inferIntentWithLLM(session *Session, text string) *inferredInte
 	}
 
 	prompt := "你是MUD命令解析器，只返回JSON：{\"type\":\"...\",\"direction\":\"...\",\"content\":\"...\",\"target\":\"...\"}。" +
-		"type 可选 move/look/help/status/inventory/quest_list/chat/npc_talk/quest_accept/combat_attack/unknown；" +
+		"type 可选 move/look/help/status/inventory/quest_list/faction_info/chat/npc_talk/quest_accept/combat_attack/guild_create/unknown；" +
 		"direction 仅 north/south/east/west/up/down 或空字符串；target 用于 npc_talk/quest_accept/combat_attack。" +
 		"输入：" + text
 
@@ -868,9 +902,10 @@ func (s *Server) dispatchChat(session *Session, msg ClientMessage, content, chan
 	})
 }
 
-func (s *Server) dispatchNPCTalk(session *Session, msg ClientMessage, npc string) {
+func (s *Server) dispatchNPCTalk(session *Session, msg ClientMessage, npc, input string) {
 	payload, _ := json.Marshal(map[string]string{
-		"npc": npc,
+		"npc":   npc,
+		"input": strings.TrimSpace(input),
 	})
 	s.handleNPCTalk(session, ClientMessage{
 		Type:      "npc_talk",
@@ -907,6 +942,19 @@ func (s *Server) dispatchCombatAttack(session *Session, msg ClientMessage, targe
 	})
 }
 
+func (s *Server) dispatchGuildCreate(session *Session, msg ClientMessage, name string) {
+	payload, _ := json.Marshal(map[string]string{
+		"name": strings.TrimSpace(name),
+	})
+	s.handleGuildCreate(session, ClientMessage{
+		Type:      "guild_create",
+		Timestamp: msg.Timestamp,
+		TraceID:   msg.TraceID,
+		RequestID: msg.RequestID,
+		Data:      payload,
+	})
+}
+
 func (s *Server) handleLook(session *Session) {
 	playerRepo := s.engine.GetRepositories().Player
 	player, err := playerRepo.GetByID(session.PlayerID)
@@ -918,8 +966,9 @@ func (s *Server) handleLook(session *Session) {
 }
 
 func (s *Server) handleHelp(session *Session) {
-	help := "可用指令：北/南/东/西, look, 状态, 背包, 任务, talk 村长, 攻击 张三, /logout, /q。也支持自然语言输入。"
+	help := "可用指令：北/南/东/西, look, 状态, 背包, 任务, 门派, talk 村长, talk 张三 你好, 攻击 张三, 创建帮派 帮名, /logout, /q。也支持自然语言输入。"
 	s.sendWorldEvent(session, "system", help)
+	s.sendWorldEvent(session, "system", "快捷示例："+s.buildInputHint(session))
 }
 
 func (s *Server) handleStatus(session *Session) {
@@ -929,7 +978,17 @@ func (s *Server) handleStatus(session *Session) {
 		s.sendError(session, "player_not_found", "Player not found")
 		return
 	}
-	s.sendWorldEvent(session, "system", fmt.Sprintf("状态：Lv.%d HP %d/%d MP %d/%d 金币 %d", player.Level, player.HP, player.MaxHP, player.MP, player.MaxMP, player.Gold))
+	factionName := "无门派"
+	if fc, ok := s.engine.GetWorldConfig().Factions[player.FactionID]; ok && strings.TrimSpace(fc.Name) != "" {
+		factionName = fc.Name
+	}
+	guildStatus := "无帮派"
+	if player.GuildID != "" {
+		if g, e := s.engine.GetRepositories().Guild.GetByID(player.GuildID); e == nil {
+			guildStatus = g.Name
+		}
+	}
+	s.sendWorldEvent(session, "system", fmt.Sprintf("状态：Lv.%d HP %d/%d MP %d/%d 金币 %d 门派[%s] 帮派[%s]", player.Level, player.HP, player.MaxHP, player.MP, player.MaxMP, player.Gold, factionName, guildStatus))
 }
 
 func (s *Server) handleInventory(session *Session) {
@@ -937,6 +996,7 @@ func (s *Server) handleInventory(session *Session) {
 }
 
 func (s *Server) handleQuestList(session *Session) {
+	s.expireTimedOutQuests(session)
 	quests, err := s.engine.GetRepositories().Quest.GetActiveQuests(session.PlayerID)
 	if err != nil || len(quests) == 0 {
 		s.sendWorldEvent(session, "system", "当前没有进行中的任务。可与关键NPC对话触发任务。")
@@ -948,6 +1008,29 @@ func (s *Server) handleQuestList(session *Session) {
 		items = append(items, fmt.Sprintf("%s(%s)", q.QuestID, q.CurrentStage))
 	}
 	s.sendWorldEvent(session, "system", "进行中的任务: "+strings.Join(items, "，"))
+}
+
+func (s *Server) handleFactionInfo(session *Session) {
+	player, err := s.engine.GetRepositories().Player.GetByID(session.PlayerID)
+	if err != nil {
+		s.sendError(session, "player_not_found", "Player not found")
+		return
+	}
+	world := s.engine.GetWorldConfig()
+	lines := make([]string, 0, len(world.Factions))
+	for _, f := range world.Factions {
+		line := fmt.Sprintf("%s(入门等级%d，总坛:%s)", f.Name, f.Requirements.MinLevel, f.Headquarters)
+		lines = append(lines, line)
+	}
+	sort.Strings(lines)
+	if len(lines) == 0 {
+		s.sendWorldEvent(session, "system", "当前世界未配置门派信息。")
+		return
+	}
+	s.sendWorldEvent(session, "system", "可选门派："+strings.Join(lines, "；"))
+	if f, ok := world.Factions[player.FactionID]; ok {
+		s.sendWorldEvent(session, "system", fmt.Sprintf("你当前所属门派：%s。描述：%s", f.Name, f.Description))
+	}
 }
 
 func (s *Server) handleCombatAttack(session *Session, msg ClientMessage) {
@@ -974,7 +1057,10 @@ func (s *Server) handleCombatAttack(session *Session, msg ClientMessage) {
 
 	target, err := playerRepo.GetByName(targetName)
 	if err != nil {
-		s.sendWorldEvent(session, "system", "找不到该玩家。")
+		if s.handleMobAttack(session, attacker, targetName) {
+			return
+		}
+		s.sendWorldEvent(session, "system", "找不到该玩家或可战斗目标。")
 		return
 	}
 
@@ -987,6 +1073,25 @@ func (s *Server) handleCombatAttack(session *Session, msg ClientMessage) {
 		s.sendWorldEvent(session, "system", "目标不在附近。")
 		return
 	}
+	worldCfg := s.engine.GetWorldConfig()
+	if !worldCfg.Game.PK.Enabled {
+		s.sendWorldEvent(session, "system", "当前服务器已关闭玩家间切磋。")
+		return
+	}
+	if isSafeZone(worldCfg, attacker.LocationID) {
+		s.sendWorldEvent(session, "system", "安全区内禁止战斗。")
+		return
+	}
+	if worldCfg.Game.PK.LevelDiffLimit > 0 {
+		diff := attacker.Level - target.Level
+		if diff < 0 {
+			diff = -diff
+		}
+		if diff > worldCfg.Game.PK.LevelDiffLimit {
+			s.sendWorldEvent(session, "system", fmt.Sprintf("双方等级差超过%d，无法切磋。", worldCfg.Game.PK.LevelDiffLimit))
+			return
+		}
+	}
 
 	s.playerMu.RLock()
 	targetSession, ok := s.playerToConn[target.ID]
@@ -996,11 +1101,12 @@ func (s *Server) handleCombatAttack(session *Session, msg ClientMessage) {
 		return
 	}
 
-	base := attacker.Attack - target.Defense/2
+	base := computeBaseDamage(worldCfg.Game.Combat.DamageFormula.Base, attacker, target)
 	if base < 1 {
 		base = 1
 	}
-	damage := base + s.rng.Intn(6) - 2
+	damage := applyDamageVariance(base, worldCfg.Game.Combat.DamageFormula.Variance, s.rng)
+	damage = applyCrit(damage, worldCfg.Game.Combat.DamageFormula.CritChance, worldCfg.Game.Combat.DamageFormula.CritMultiplier, s.rng)
 	if damage < 1 {
 		damage = 1
 	}
@@ -1025,20 +1131,21 @@ func (s *Server) handleCombatAttack(session *Session, msg ClientMessage) {
 		return
 	}
 
-	respawn := s.engine.GetWorldConfig().Game.Respawn.Location
+	respawn := worldCfg.Game.Respawn.Location
 	if respawn == "" {
 		respawn = "newbie_village"
 	}
 	oldLocation := target.LocationID
-	target.HP = target.MaxHP
-	target.MP = target.MaxMP
+	target.HP = int(math.Max(1, float64(target.MaxHP)*worldCfg.Game.Respawn.HPPercent))
+	target.MP = int(math.Max(1, float64(target.MaxMP)*worldCfg.Game.Respawn.MPPercent))
 	target.LocationID = respawn
 	if err := playerRepo.Update(target); err == nil {
 		s.engine.GetWorldState().UpdatePlayerLocation(target.ID, respawn)
 	}
 
-	attacker.Exp += 10
-	attacker.Gold += 5
+	gainedExp := evaluateRewardFormula(worldCfg.Game.Combat.Rewards.ExpFormula, target.Level, 10)
+	s.applyExpGain(attacker, gainedExp)
+	attacker.Gold += evaluateRewardFormula(worldCfg.Game.Combat.Rewards.GoldFormula, target.Level, 2)
 	_ = playerRepo.Update(attacker)
 
 	endNarrative := fmt.Sprintf("%s 击败了 %s，%s 被传送回重生点。", attacker.Name, target.Name, target.Name)
@@ -1048,6 +1155,12 @@ func (s *Server) handleCombatAttack(session *Session, msg ClientMessage) {
 	s.sendRoomUpdate(targetSession, respawn)
 	s.broadcastRoomUpdate(oldLocation)
 	s.broadcastRoomUpdate(respawn)
+	s.advanceQuestsOnCombatWin(session, target.ID, target.Name)
+	s.failQuestsOnEvent(targetSession, "death", map[string]string{
+		"target_id":   target.ID,
+		"target_name": target.Name,
+		"killer_id":   attacker.ID,
+	})
 }
 
 func (s *Server) handleNPCTalk(session *Session, msg ClientMessage) {
@@ -1077,6 +1190,7 @@ func (s *Server) handleNPCTalk(session *Session, msg ClientMessage) {
 		s.sendWorldEvent(session, "system", "请指定要对话的NPC，例如：talk 村长")
 		return
 	}
+	input := strings.TrimSpace(data.Input)
 
 	var npc *config.NPCConfig
 	for _, npcID := range location.NPCs {
@@ -1088,19 +1202,185 @@ func (s *Server) handleNPCTalk(session *Session, msg ClientMessage) {
 		}
 	}
 	if npc == nil {
-		s.sendWorldEvent(session, "system", "附近没有这个NPC。")
+		var targetPlayer *storage.Player
+		playersAtLoc, _ := s.engine.GetRepositories().Player.GetPlayersAtLocation(player.LocationID)
+		for i := range playersAtLoc {
+			p := playersAtLoc[i]
+			if p.ID == player.ID {
+				continue
+			}
+			if strings.EqualFold(strings.TrimSpace(p.Name), target) || strings.EqualFold(strings.TrimSpace(p.ID), target) {
+				tmp := p
+				targetPlayer = &tmp
+				break
+			}
+		}
+		if targetPlayer != nil {
+			s.playerMu.RLock()
+			targetSession, online := s.playerToConn[targetPlayer.ID]
+			s.playerMu.RUnlock()
+			if !online {
+				s.sendWorldEvent(session, "system", "对方当前不在线。")
+				return
+			}
+			content := input
+			if content == "" {
+				content = "……"
+			}
+			s.sendWorldEvent(session, "narrative", fmt.Sprintf("你对%s说道：%s", targetPlayer.Name, content))
+			s.sendWorldEvent(targetSession, "narrative", fmt.Sprintf("%s对你说道：%s", player.Name, content))
+			return
+		}
+
+		names := make([]string, 0, len(location.NPCs)+4)
+		for _, npcID := range location.NPCs {
+			if cfg, ok := world.NPCs[npcID]; ok && strings.TrimSpace(cfg.Name) != "" {
+				names = append(names, cfg.Name)
+			}
+		}
+		playersAtLoc, _ = s.engine.GetRepositories().Player.GetPlayersAtLocation(player.LocationID)
+		for i := range playersAtLoc {
+			p := playersAtLoc[i]
+			if p.ID == player.ID {
+				continue
+			}
+			if strings.TrimSpace(p.Name) != "" {
+				names = append(names, p.Name)
+			}
+		}
+		sort.Strings(names)
+		if len(names) == 0 {
+			s.sendWorldEvent(session, "system", "附近没有这个对话对象。")
+		} else {
+			s.sendWorldEvent(session, "system", "附近没有这个对话对象。可对话对象："+strings.Join(names, "、"))
+		}
 		return
 	}
 
 	line := "……"
-	if len(npc.Dialogue.Greetings) > 0 {
-		line = npc.Dialogue.Greetings[0]
+	if input != "" && len(npc.Dialogue.Topics) > 0 {
+		for topic, lines := range npc.Dialogue.Topics {
+			if strings.Contains(input, topic) && len(lines) > 0 {
+				line = lines[s.rng.Intn(len(lines))]
+				break
+			}
+		}
+	}
+	if line == "……" && len(npc.Dialogue.Greetings) > 0 {
+		line = npc.Dialogue.Greetings[s.rng.Intn(len(npc.Dialogue.Greetings))]
 	}
 	s.sendWorldEvent(session, "narrative", fmt.Sprintf("【%s】%s", npc.Name, line))
+
+	if containsString(npc.Functions, "heal") && (strings.Contains(input, "治疗") || strings.Contains(strings.ToLower(input), "heal")) {
+		playerRepo := s.engine.GetRepositories().Player
+		player, err := playerRepo.GetByID(session.PlayerID)
+		if err == nil {
+			player.HP = player.MaxHP
+			player.MP = player.MaxMP
+			_ = playerRepo.Update(player)
+			s.sendWorldEvent(session, "system", fmt.Sprintf("【%s】已为你调息疗伤，气血与内力恢复。", npc.Name))
+		}
+	}
+	if containsString(npc.Functions, "shop") && (strings.Contains(input, "商店") || strings.Contains(input, "买") || strings.Contains(strings.ToLower(input), "shop")) {
+		if npc.Shop == nil || len(npc.Shop.Items) == 0 {
+			s.sendWorldEvent(session, "system", "这位商人暂时没有货物。")
+		} else {
+			items := make([]string, 0, len(npc.Shop.Items))
+			for _, si := range npc.Shop.Items {
+				itemName := si.ID
+				if cfg, ok := s.engine.GetWorldConfig().Items[si.ID]; ok && strings.TrimSpace(cfg.Name) != "" {
+					itemName = cfg.Name
+				}
+				items = append(items, fmt.Sprintf("%s(%d金, 库存%d)", itemName, si.Price, si.Stock))
+			}
+			s.sendWorldEvent(session, "system", "可购买商品："+strings.Join(items, "，"))
+		}
+	}
 
 	if containsString(npc.Functions, "quest_giver") {
 		s.tryTriggerTutorialQuest(session, npc)
 	}
+	s.advanceQuestsOnNPCDialogue(session, npc.ID)
+	s.failQuestsOnEvent(session, "npc_dialogue", map[string]string{"npc_id": npc.ID})
+}
+
+func (s *Server) handleGuildCreate(session *Session, msg ClientMessage) {
+	var data struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(msg.Data, &data); err != nil {
+		s.sendError(session, "invalid_guild_create", "Invalid guild create data")
+		return
+	}
+	guildName := strings.TrimSpace(data.Name)
+	if guildName == "" {
+		s.sendWorldEvent(session, "system", "请提供帮派名称，例如：创建帮派 龙门")
+		return
+	}
+
+	worldCfg := s.engine.GetWorldConfig()
+	if !worldCfg.Game.Guild.Enabled {
+		s.sendWorldEvent(session, "system", "当前服务器未开启帮派系统。")
+		return
+	}
+	if utf8.RuneCountInString(guildName) > worldCfg.Game.Guild.MaxNameLength {
+		s.sendWorldEvent(session, "system", fmt.Sprintf("帮派名称不能超过%d个字符。", worldCfg.Game.Guild.MaxNameLength))
+		return
+	}
+
+	playerRepo := s.engine.GetRepositories().Player
+	player, err := playerRepo.GetByID(session.PlayerID)
+	if err != nil {
+		s.sendError(session, "player_not_found", "Player not found")
+		return
+	}
+	if player.GuildID != "" {
+		s.sendWorldEvent(session, "system", "你已加入帮派，无法重复创建。")
+		return
+	}
+	if player.Level < worldCfg.Game.Guild.CreateLevel {
+		s.sendWorldEvent(session, "system", fmt.Sprintf("创建帮派需要达到%d级。", worldCfg.Game.Guild.CreateLevel))
+		return
+	}
+	if player.Gold < worldCfg.Game.Guild.CreateCost {
+		s.sendWorldEvent(session, "system", fmt.Sprintf("创建帮派需要%d金币。", worldCfg.Game.Guild.CreateCost))
+		return
+	}
+
+	guildRepo := s.engine.GetRepositories().Guild
+	if _, err := guildRepo.GetByName(guildName); err == nil {
+		s.sendWorldEvent(session, "system", "该帮派名称已存在。")
+		return
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		s.sendError(session, "guild_lookup_failed", "Guild lookup failed")
+		return
+	}
+
+	guild := &storage.Guild{
+		ID:         uuid.NewString(),
+		Name:       guildName,
+		LeaderID:   player.ID,
+		MaxMembers: worldCfg.Game.Guild.MaxMembers,
+		CreatedAt:  time.Now(),
+		UpdatedAt:  time.Now(),
+	}
+	if err := guildRepo.Create(guild); err != nil {
+		s.sendError(session, "guild_create_failed", "Guild create failed")
+		return
+	}
+	if err := guildRepo.AddMember(guild.ID, player.ID, "leader"); err != nil {
+		s.sendError(session, "guild_member_add_failed", "Guild member add failed")
+		return
+	}
+
+	player.Gold -= worldCfg.Game.Guild.CreateCost
+	player.GuildID = guild.ID
+	if err := playerRepo.Update(player); err != nil {
+		s.sendError(session, "guild_player_update_failed", "Guild player update failed")
+		return
+	}
+
+	s.sendWorldEvent(session, "system", fmt.Sprintf("恭喜！你成功创建帮派【%s】。", guildName))
 }
 
 func (s *Server) handleQuestAccept(session *Session, msg ClientMessage) {
@@ -1124,9 +1404,42 @@ func (s *Server) handleQuestAccept(session *Session, msg ClientMessage) {
 		return
 	}
 
+	player, err := s.engine.GetRepositories().Player.GetByID(session.PlayerID)
+	if err != nil {
+		s.sendError(session, "player_not_found", "Player not found")
+		return
+	}
+
 	qr := s.engine.GetRepositories().Quest
-	if _, err := qr.GetPlayerQuests(session.PlayerID, questID); err == nil {
-		s.sendWorldEvent(session, "system", "该任务已在进行中。")
+	if existing, err := qr.GetPlayerQuests(session.PlayerID, questID); err == nil {
+		if existing.Status == "active" {
+			s.sendWorldEvent(session, "system", "该任务已在进行中。")
+			return
+		}
+		if existing.Status == "completed" && !worldQuest.Repeatable {
+			s.sendWorldEvent(session, "system", "该任务不可重复接取。")
+			return
+		}
+		if existing.Status == "completed" && worldQuest.Repeatable {
+			existing.Status = "active"
+			existing.CurrentStage = ""
+			if len(worldQuest.Stages) > 0 {
+				existing.CurrentStage = worldQuest.Stages[0].ID
+			}
+			existing.StartedAt = time.Now()
+			existing.CompletedAt = nil
+			existing.Progress = "{}"
+			if err := qr.Update(existing); err != nil {
+				s.sendError(session, "quest_accept_failed", "Failed to accept quest")
+				return
+			}
+			s.sendQuestUpdate(session, questID, existing.CurrentStage, "任务已重新接受")
+			return
+		}
+	}
+
+	if ok, reason := s.checkQuestPrerequisites(player, worldQuest); !ok {
+		s.sendWorldEvent(session, "system", reason)
 		return
 	}
 
@@ -1153,8 +1466,13 @@ func (s *Server) handleQuestAccept(session *Session, msg ClientMessage) {
 
 func (s *Server) tryTriggerTutorialQuest(session *Session, npc *config.NPCConfig) {
 	const questID = "tutorial"
+	_ = npc
 	worldQuest, ok := s.engine.GetWorldConfig().Quests[questID]
 	if !ok {
+		return
+	}
+	player, err := s.engine.GetRepositories().Player.GetByID(session.PlayerID)
+	if err != nil {
 		return
 	}
 
@@ -1162,6 +1480,9 @@ func (s *Server) tryTriggerTutorialQuest(session *Session, npc *config.NPCConfig
 	current, err := qr.GetPlayerQuests(session.PlayerID, questID)
 	if err != nil {
 		if err != gorm.ErrRecordNotFound {
+			return
+		}
+		if ok, _ := s.checkQuestPrerequisites(player, worldQuest); !ok {
 			return
 		}
 
@@ -1182,47 +1503,8 @@ func (s *Server) tryTriggerTutorialQuest(session *Session, npc *config.NPCConfig
 			s.sendWorldEvent(session, "system", fmt.Sprintf("触发任务【%s】", worldQuest.Name))
 			s.sendQuestUpdate(session, questID, stageID, "任务已触发")
 		}
-		return
 	}
-
-	if current.Status != "active" {
-		return
-	}
-
-	stageIdx := -1
-	for i, st := range worldQuest.Stages {
-		if st.ID == current.CurrentStage {
-			stageIdx = i
-			break
-		}
-	}
-	if stageIdx < 0 {
-		return
-	}
-
-	stage := worldQuest.Stages[stageIdx]
-	if stage.Type != "talk" {
-		return
-	}
-
-	for _, cond := range stage.Conditions {
-		if cond.Type == "npc_dialogue" && cond.NPCID == npc.ID {
-			next := stage.NextStage
-			if next == "" {
-				now := time.Now()
-				current.Status = "completed"
-				current.CompletedAt = &now
-				_ = qr.Update(current)
-				s.sendQuestUpdate(session, questID, "", "任务已完成")
-				return
-			}
-
-			current.CurrentStage = next
-			_ = qr.Update(current)
-			s.sendQuestUpdate(session, questID, next, "任务阶段已推进")
-			return
-		}
-	}
+	_ = current
 }
 
 func (s *Server) sendQuestUpdate(session *Session, questID, stage, message string) {
@@ -1239,6 +1521,311 @@ func (s *Server) sendQuestUpdate(session *Session, questID, stage, message strin
 		},
 	}
 	s.sendMessage(session, msg)
+}
+
+func (s *Server) handleMobAttack(session *Session, attacker *storage.Player, targetName string) bool {
+	world := s.engine.GetWorldConfig()
+	loc, ok := world.Locations[attacker.LocationID]
+	if !ok || len(loc.Mobs) == 0 {
+		return false
+	}
+
+	var mob *config.MobInfo
+	for i := range loc.Mobs {
+		m := loc.Mobs[i]
+		if strings.EqualFold(strings.TrimSpace(targetName), strings.TrimSpace(m.ID)) ||
+			strings.EqualFold(strings.TrimSpace(targetName), strings.TrimSpace(m.Name)) {
+			mob = &m
+			break
+		}
+	}
+	if mob == nil {
+		return false
+	}
+
+	damage := int(math.Max(1, float64(attacker.Attack+attacker.Level*2-mob.Level)))
+	narrative := fmt.Sprintf("%s 一招命中 %s，造成 %d 点伤害，战斗告捷。", attacker.Name, mob.Name, damage)
+	s.sendWorldEvent(session, "narrative", narrative)
+	s.broadcastRoomChat(attacker.LocationID, "system", "战斗", narrative)
+
+	gainedExp := evaluateRewardFormula(world.Game.Combat.Rewards.ExpFormula, mob.Level, 10)
+	gainedGold := evaluateRewardFormula(world.Game.Combat.Rewards.GoldFormula, mob.Level, 2)
+	s.applyExpGain(attacker, gainedExp)
+	attacker.Gold += gainedGold
+	_ = s.engine.GetRepositories().Player.Update(attacker)
+	s.sendWorldEvent(session, "system", fmt.Sprintf("击败%s，获得经验+%d 金币+%d。", mob.Name, gainedExp, gainedGold))
+	s.advanceQuestsOnCombatWin(session, mob.ID, mob.Name)
+	return true
+}
+
+func (s *Server) advanceQuestsOnMove(session *Session, locationID string) {
+	s.advanceQuestsByTrigger(session, "location", map[string]string{"location_id": locationID})
+}
+
+func (s *Server) advanceQuestsOnNPCDialogue(session *Session, npcID string) {
+	s.advanceQuestsByTrigger(session, "npc_dialogue", map[string]string{"npc_id": npcID})
+}
+
+func (s *Server) advanceQuestsOnCombatWin(session *Session, targetID, targetName string) {
+	payload := map[string]string{
+		"target_id":   targetID,
+		"target_name": targetName,
+	}
+	s.advanceQuestsByTrigger(session, "combat_win", payload)
+	s.failQuestsOnEvent(session, "combat_win", payload)
+}
+
+func (s *Server) failQuestsOnEvent(session *Session, eventType string, payload map[string]string) {
+	if session == nil || session.PlayerID == "" {
+		return
+	}
+	qr := s.engine.GetRepositories().Quest
+	quests, err := qr.GetActiveQuests(session.PlayerID)
+	if err != nil {
+		return
+	}
+	for i := range quests {
+		pq := quests[i]
+		worldQuest, ok := s.engine.GetWorldConfig().Quests[pq.QuestID]
+		if !ok {
+			continue
+		}
+		for _, fc := range worldQuest.FailConditions {
+			if matchFailCondition(fc, eventType, payload) {
+				pq.Status = "failed"
+				_ = qr.Update(&pq)
+				s.sendQuestUpdate(session, pq.QuestID, pq.CurrentStage, "任务失败")
+				break
+			}
+		}
+	}
+}
+
+func (s *Server) expireTimedOutQuests(session *Session) {
+	if session == nil || session.PlayerID == "" {
+		return
+	}
+	qr := s.engine.GetRepositories().Quest
+	quests, err := qr.GetActiveQuests(session.PlayerID)
+	if err != nil {
+		return
+	}
+	now := time.Now()
+	for i := range quests {
+		pq := quests[i]
+		worldQuest, ok := s.engine.GetWorldConfig().Quests[pq.QuestID]
+		if !ok {
+			continue
+		}
+		if !questTimedOut(&pq, worldQuest, now) {
+			continue
+		}
+		pq.Status = "failed"
+		_ = qr.Update(&pq)
+		s.sendQuestUpdate(session, pq.QuestID, pq.CurrentStage, "任务失败（超时）")
+	}
+}
+
+func (s *Server) advanceQuestsByTrigger(session *Session, triggerType string, payload map[string]string) {
+	if session == nil || session.PlayerID == "" {
+		return
+	}
+	qr := s.engine.GetRepositories().Quest
+	playerRepo := s.engine.GetRepositories().Player
+	player, err := playerRepo.GetByID(session.PlayerID)
+	if err != nil {
+		return
+	}
+	quests, err := qr.GetActiveQuests(session.PlayerID)
+	if err != nil || len(quests) == 0 {
+		return
+	}
+	now := time.Now()
+	for i := range quests {
+		pq := quests[i]
+		worldQuest, ok := s.engine.GetWorldConfig().Quests[pq.QuestID]
+		if !ok {
+			continue
+		}
+
+		if questTimedOut(&pq, worldQuest, now) {
+			pq.Status = "failed"
+			_ = qr.Update(&pq)
+			s.sendQuestUpdate(session, pq.QuestID, pq.CurrentStage, "任务失败（超时）")
+			continue
+		}
+
+		stage, found := getQuestStageByID(worldQuest, pq.CurrentStage)
+		if !found {
+			continue
+		}
+
+		met, progress := matchStageConditions(stage, triggerType, payload, pq.Progress)
+		if !met {
+			if progress != pq.Progress {
+				pq.Progress = progress
+				_ = qr.Update(&pq)
+			}
+			continue
+		}
+
+		if stage.NextStage == "" {
+			pq.Status = "completed"
+			pq.CompletedAt = &now
+			pq.Progress = progress
+			_ = qr.Update(&pq)
+			s.applyStageActions(session, stage)
+			s.applyQuestRewards(session, player, worldQuest)
+			s.sendQuestUpdate(session, pq.QuestID, "", "任务已完成")
+			continue
+		}
+
+		pq.CurrentStage = stage.NextStage
+		pq.Progress = "{}"
+		_ = qr.Update(&pq)
+		s.applyStageActions(session, stage)
+		s.sendQuestUpdate(session, pq.QuestID, stage.NextStage, "任务阶段已推进")
+	}
+}
+
+func (s *Server) applyStageActions(session *Session, stage config.QuestStage) {
+	for _, action := range stage.Actions {
+		switch strings.ToLower(strings.TrimSpace(action.Type)) {
+		case "dialogue":
+			if strings.TrimSpace(action.Text) != "" {
+				s.sendWorldEvent(session, "narrative", action.Text)
+			}
+		case "narrative":
+			if strings.TrimSpace(action.Text) != "" {
+				s.sendWorldEvent(session, "narrative", action.Text)
+			}
+		}
+	}
+}
+
+func questTimedOut(pq *storage.PlayerQuest, quest config.QuestConfig, now time.Time) bool {
+	if quest.TimeLimit <= 0 {
+		return false
+	}
+	return now.Sub(pq.StartedAt) > time.Duration(quest.TimeLimit)*time.Second
+}
+
+func getQuestStageByID(quest config.QuestConfig, stageID string) (config.QuestStage, bool) {
+	for _, st := range quest.Stages {
+		if st.ID == stageID {
+			return st, true
+		}
+	}
+	return config.QuestStage{}, false
+}
+
+func matchStageConditions(stage config.QuestStage, triggerType string, payload map[string]string, progressRaw string) (bool, string) {
+	progress := map[string]int{}
+	if strings.TrimSpace(progressRaw) != "" && strings.TrimSpace(progressRaw) != "{}" {
+		_ = json.Unmarshal([]byte(progressRaw), &progress)
+	}
+
+	if len(stage.Conditions) == 0 {
+		out, _ := json.Marshal(progress)
+		return true, string(out)
+	}
+
+	for _, cond := range stage.Conditions {
+		ct := strings.ToLower(strings.TrimSpace(cond.Type))
+		if ct != triggerType {
+			out, _ := json.Marshal(progress)
+			return false, string(out)
+		}
+		switch ct {
+		case "npc_dialogue":
+			if strings.TrimSpace(cond.NPCID) != "" && !strings.EqualFold(strings.TrimSpace(cond.NPCID), strings.TrimSpace(payload["npc_id"])) {
+				out, _ := json.Marshal(progress)
+				return false, string(out)
+			}
+		case "location":
+			if strings.TrimSpace(cond.LocationID) != "" && !strings.EqualFold(strings.TrimSpace(cond.LocationID), strings.TrimSpace(payload["location_id"])) {
+				out, _ := json.Marshal(progress)
+				return false, string(out)
+			}
+		case "combat_win":
+			targetID := strings.TrimSpace(payload["target_id"])
+			targetName := strings.TrimSpace(payload["target_name"])
+			expect := strings.TrimSpace(cond.Target)
+			if expect != "" && !strings.EqualFold(expect, targetID) && !strings.EqualFold(expect, targetName) {
+				out, _ := json.Marshal(progress)
+				return false, string(out)
+			}
+			need := cond.Count
+			if need <= 1 {
+				continue
+			}
+			key := "combat_win:" + strings.ToLower(expect)
+			if key == "combat_win:" {
+				key = "combat_win:any"
+			}
+			progress[key]++
+			if progress[key] < need {
+				out, _ := json.Marshal(progress)
+				return false, string(out)
+			}
+		default:
+			out, _ := json.Marshal(progress)
+			return false, string(out)
+		}
+	}
+
+	out, _ := json.Marshal(progress)
+	return true, string(out)
+}
+
+func matchFailCondition(fc config.QuestFailCondition, eventType string, payload map[string]string) bool {
+	ft := strings.ToLower(strings.TrimSpace(fc.Type))
+	et := strings.ToLower(strings.TrimSpace(eventType))
+	if ft == "" || et == "" {
+		return false
+	}
+
+	switch ft {
+	case "death":
+		return et == "death"
+	case "move", "location":
+		if et != "move" && et != "location" {
+			return false
+		}
+		if strings.TrimSpace(fc.LocationID) == "" {
+			return true
+		}
+		return strings.EqualFold(strings.TrimSpace(fc.LocationID), strings.TrimSpace(payload["location_id"]))
+	case "leave_location":
+		if et != "move" && et != "location" {
+			return false
+		}
+		loc := strings.TrimSpace(fc.LocationID)
+		if loc == "" {
+			return false
+		}
+		return !strings.EqualFold(loc, strings.TrimSpace(payload["location_id"]))
+	case "npc_dialogue":
+		if et != "npc_dialogue" {
+			return false
+		}
+		if strings.TrimSpace(fc.NPCID) == "" {
+			return true
+		}
+		return strings.EqualFold(strings.TrimSpace(fc.NPCID), strings.TrimSpace(payload["npc_id"]))
+	case "combat_win":
+		if et != "combat_win" {
+			return false
+		}
+		expect := strings.TrimSpace(fc.Target)
+		if expect == "" {
+			return true
+		}
+		return strings.EqualFold(expect, strings.TrimSpace(payload["target_id"])) ||
+			strings.EqualFold(expect, strings.TrimSpace(payload["target_name"]))
+	default:
+		return false
+	}
 }
 
 func (s *Server) getLocationExits(locationID string) map[string]locationExit {
@@ -1295,12 +1882,31 @@ func (s *Server) buildRoomData(locationID string) map[string]interface{} {
 	npcs := make([]map[string]interface{}, 0, len(locCfg.NPCs))
 	for _, npcID := range locCfg.NPCs {
 		name := npcID
+		title := ""
+		faction := ""
+		desc := ""
 		if npcCfg, exists := worldCfg.NPCs[npcID]; exists {
 			name = npcCfg.Name
+			title = npcCfg.Title
+			faction = npcCfg.Faction
+			desc = strings.TrimSpace(npcCfg.Description)
 		}
 		npcs = append(npcs, map[string]interface{}{
-			"id":   npcID,
-			"name": name,
+			"id":          npcID,
+			"name":        name,
+			"title":       title,
+			"faction":     faction,
+			"description": desc,
+		})
+	}
+
+	mobs := make([]map[string]interface{}, 0, len(locCfg.Mobs))
+	for _, m := range locCfg.Mobs {
+		mobs = append(mobs, map[string]interface{}{
+			"id":           m.ID,
+			"name":         m.Name,
+			"level":        m.Level,
+			"respawn_time": m.RespawnTime,
 		})
 	}
 
@@ -1340,8 +1946,11 @@ func (s *Server) buildRoomData(locationID string) map[string]interface{} {
 	return map[string]interface{}{
 		"id":          locCfg.ID,
 		"name":        locCfg.Name,
+		"type":        locCfg.Type,
 		"description": strings.TrimSpace(locCfg.Description),
+		"features":    append([]string{}, locCfg.Features...),
 		"npcs":        npcs,
+		"mobs":        mobs,
 		"players":     players,
 		"exits":       exits,
 	}
@@ -1374,7 +1983,8 @@ func (s *Server) sendAuthOK(session *Session, player *storage.Player) {
 
 func (s *Server) sendOnboarding(session *Session, player *storage.Player) {
 	s.sendWorldEvent(session, "system", fmt.Sprintf("欢迎，%s。你已踏入江湖。输入“帮助”查看指令。", player.Name))
-	s.sendWorldEvent(session, "narrative", "【村长】笑着向你点头：先看看四周（look），再试着向东行。可输入 talk 村长 互动。")
+	s.sendWorldEvent(session, "narrative", "【村长】笑着向你点头：先看看四周（look），再与身边人物交谈。")
+	s.sendWorldEvent(session, "system", "建议输入："+s.buildInputHint(session))
 }
 
 func (s *Server) sendAuthFailed(session *Session, reason string) {
@@ -1802,23 +2412,46 @@ func isRecallIntent(text string) bool {
 	return strings.Contains(t, "送我回城") || strings.Contains(t, "我要回村")
 }
 
-func parseNPCFromInput(text string) string {
+type talkInput struct {
+	Target string
+	Input  string
+}
+
+func parseTalkInput(text string) talkInput {
 	t := strings.TrimSpace(text)
 	l := strings.ToLower(t)
 	if strings.HasPrefix(l, "talk ") {
-		return strings.TrimSpace(t[5:])
+		body := strings.TrimSpace(t[5:])
+		parts := strings.Fields(body)
+		if len(parts) == 0 {
+			return talkInput{}
+		}
+		target := parts[0]
+		input := strings.TrimSpace(strings.TrimPrefix(body, target))
+		return talkInput{Target: target, Input: input}
 	}
 	if strings.HasPrefix(t, "对话 ") {
-		return strings.TrimSpace(strings.TrimPrefix(t, "对话 "))
+		body := strings.TrimSpace(strings.TrimPrefix(t, "对话 "))
+		parts := strings.Fields(body)
+		if len(parts) == 0 {
+			return talkInput{}
+		}
+		target := parts[0]
+		input := strings.TrimSpace(strings.TrimPrefix(body, target))
+		return talkInput{Target: target, Input: input}
 	}
 	if strings.HasPrefix(t, "和") && strings.Contains(t, "说") {
 		body := strings.TrimPrefix(t, "和")
 		parts := strings.SplitN(body, "说", 2)
 		if len(parts) > 0 {
-			return strings.TrimSpace(parts[0])
+			out := talkInput{Target: strings.TrimSpace(parts[0])}
+			if len(parts) > 1 {
+				out.Input = strings.TrimSpace(parts[1])
+			}
+			return out
 		}
 	}
-	return ""
+	return talkInput{}
 }
 
 func parseQuestFromInput(text string) string {
@@ -1845,4 +2478,259 @@ func parseCombatTarget(text string) string {
 		return strings.TrimSpace(strings.TrimPrefix(t, "打 "))
 	}
 	return ""
+}
+
+func parseGuildCreateFromInput(text string) string {
+	t := strings.TrimSpace(text)
+	l := strings.ToLower(t)
+	if strings.HasPrefix(t, "创建帮派 ") {
+		return strings.TrimSpace(strings.TrimPrefix(t, "创建帮派 "))
+	}
+	if strings.HasPrefix(t, "建帮 ") {
+		return strings.TrimSpace(strings.TrimPrefix(t, "建帮 "))
+	}
+	if strings.HasPrefix(l, "guild create ") {
+		return strings.TrimSpace(t[len("guild create "):])
+	}
+	return ""
+}
+
+func parseFactionInfoFromInput(text string) bool {
+	t := strings.TrimSpace(strings.ToLower(text))
+	switch t {
+	case "门派", "faction", "门派信息", "查看门派":
+		return true
+	}
+	return strings.Contains(t, "门派") && strings.Contains(t, "信息")
+}
+
+func (s *Server) buildInputHint(session *Session) string {
+	player, err := s.engine.GetRepositories().Player.GetByID(session.PlayerID)
+	if err != nil {
+		return "look、帮助、状态"
+	}
+	room := s.buildRoomData(player.LocationID)
+	parts := []string{"look", "状态", "任务", "门派"}
+
+	if exits, ok := room["exits"].([]map[string]interface{}); ok && len(exits) > 0 {
+		if dir, ok := exits[0]["direction"].(string); ok && dir != "" {
+			parts = append(parts, dir)
+		}
+	}
+	if npcs, ok := room["npcs"].([]map[string]interface{}); ok && len(npcs) > 0 {
+		if name, ok := npcs[0]["name"].(string); ok && strings.TrimSpace(name) != "" {
+			parts = append(parts, "talk "+name)
+		}
+	}
+	parts = append(parts, "创建帮派 帮名")
+	return strings.Join(parts, "、")
+}
+
+func (s *Server) checkQuestPrerequisites(player *storage.Player, quest config.QuestConfig) (bool, string) {
+	minLevel := quest.Prerequisites.Level["min"]
+	maxLevel := quest.Prerequisites.Level["max"]
+	if minLevel > 0 && player.Level < minLevel {
+		return false, fmt.Sprintf("任务需要等级达到%d。", minLevel)
+	}
+	if maxLevel > 0 && player.Level > maxLevel {
+		return false, fmt.Sprintf("任务要求等级不高于%d。", maxLevel)
+	}
+
+	if len(quest.Prerequisites.Factions) > 0 {
+		matched := false
+		for _, fid := range quest.Prerequisites.Factions {
+			if player.FactionID == fid {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false, "当前门派不满足该任务要求。"
+		}
+	}
+
+	for _, pre := range quest.Prerequisites.Completed {
+		if strings.TrimSpace(pre) == "" {
+			continue
+		}
+		if !s.engine.GetRepositories().Quest.HasCompletedQuest(player.ID, pre) {
+			return false, fmt.Sprintf("需先完成前置任务：%s。", pre)
+		}
+	}
+	return true, ""
+}
+
+func (s *Server) applyQuestRewards(session *Session, player *storage.Player, quest config.QuestConfig) {
+	rewards := quest.Rewards
+	if rewards.Exp > 0 {
+		s.applyExpGain(player, rewards.Exp)
+	}
+	if rewards.Gold > 0 {
+		player.Gold += rewards.Gold
+	}
+	_ = s.engine.GetRepositories().Player.Update(player)
+
+	itemLines := make([]string, 0, len(rewards.Items))
+	for _, rewardItem := range rewards.Items {
+		itemCfg, ok := s.engine.GetWorldConfig().Items[rewardItem.ID]
+		if !ok {
+			continue
+		}
+		if err := s.engine.GetRepositories().Inventory.AddItem(player.ID, rewardItem.ID, rewardItem.Quantity, itemCfg.Stackable, itemCfg.MaxStack); err == nil {
+			itemName := rewardItem.ID
+			if strings.TrimSpace(itemCfg.Name) != "" {
+				itemName = itemCfg.Name
+			}
+			itemLines = append(itemLines, fmt.Sprintf("%s x%d", itemName, rewardItem.Quantity))
+		}
+	}
+
+	msg := fmt.Sprintf("任务奖励：经验+%d 金币+%d", rewards.Exp, rewards.Gold)
+	if len(itemLines) > 0 {
+		msg += " 物品：" + strings.Join(itemLines, "，")
+	}
+	s.sendWorldEvent(session, "system", msg)
+}
+
+func (s *Server) applyExpGain(player *storage.Player, gained int) {
+	if gained <= 0 {
+		return
+	}
+	worldCfg := s.engine.GetWorldConfig()
+	player.Exp += gained
+	maxLevel := worldCfg.Game.Level.MaxLevel
+	if maxLevel <= 0 {
+		maxLevel = 100
+	}
+	for player.Level < maxLevel {
+		need := expToNextLevel(worldCfg, player.Level)
+		if need <= 0 || player.Exp < need {
+			break
+		}
+		player.Exp -= need
+		player.Level++
+		player.MaxHP += worldCfg.Game.Attributes.HPPerLevel
+		player.MaxMP += worldCfg.Game.Attributes.MPPerLevel
+		player.Attack += worldCfg.Game.Attributes.AttackPerLevel
+		player.Defense += worldCfg.Game.Attributes.DefensePerLevel
+		player.HP = player.MaxHP
+		player.MP = player.MaxMP
+	}
+}
+
+func expToNextLevel(worldCfg *config.WorldConfig, level int) int {
+	base := worldCfg.Game.Level.BaseExp
+	if base <= 0 {
+		base = 100
+	}
+	formula := strings.TrimSpace(strings.ToLower(worldCfg.Game.Level.ExpFormula))
+	switch formula {
+	case "", "base * (1.5 ^ (level - 1))":
+		v := float64(base) * math.Pow(1.5, float64(level-1))
+		return int(math.Max(1, math.Round(v)))
+	case "base * level":
+		return int(math.Max(1, float64(base*maxInt(level, 1))))
+	default:
+		if strings.Contains(formula, "1.5") && strings.Contains(formula, "level") {
+			v := float64(base) * math.Pow(1.5, float64(level-1))
+			return int(math.Max(1, math.Round(v)))
+		}
+		return int(math.Max(1, float64(base*maxInt(level, 1))))
+	}
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func isSafeZone(worldCfg *config.WorldConfig, locationID string) bool {
+	for _, zone := range worldCfg.Game.PK.SafeZones {
+		if strings.TrimSpace(zone) == locationID {
+			return true
+		}
+	}
+	return false
+}
+
+func computeBaseDamage(baseFormula string, attacker, defender *storage.Player) int {
+	formula := strings.ToLower(strings.TrimSpace(baseFormula))
+	switch formula {
+	case "", "attacker.attack - defender.defense":
+		return attacker.Attack - defender.Defense
+	case "attacker.attack":
+		return attacker.Attack
+	case "attacker.attack - (defender.defense / 2)", "attacker.attack - defender.defense / 2":
+		return attacker.Attack - defender.Defense/2
+	default:
+		// fallback: recognize the main expected operands to keep config tolerant.
+		if strings.Contains(formula, "attacker.attack") && strings.Contains(formula, "defender.defense") {
+			return attacker.Attack - defender.Defense
+		}
+		if strings.Contains(formula, "attacker.attack") {
+			return attacker.Attack
+		}
+		return attacker.Attack - defender.Defense
+	}
+}
+
+func applyDamageVariance(base int, variance float64, r *rand.Rand) int {
+	if base <= 0 || variance <= 0 {
+		return base
+	}
+	if variance > 1 {
+		variance = 1
+	}
+	factor := 1 - variance + r.Float64()*(2*variance)
+	return int(math.Round(float64(base) * factor))
+}
+
+func applyCrit(damage int, critChance, critMultiplier float64, r *rand.Rand) int {
+	if damage <= 0 || critChance <= 0 {
+		return damage
+	}
+	if critChance > 1 {
+		critChance = 1
+	}
+	if critMultiplier <= 1 {
+		critMultiplier = 1
+	}
+	if r.Float64() < critChance {
+		return int(math.Round(float64(damage) * critMultiplier))
+	}
+	return damage
+}
+
+func evaluateRewardFormula(formula string, enemyLevel int, defaultMultiplier int) int {
+	expr := strings.ToLower(strings.TrimSpace(formula))
+	if enemyLevel < 1 {
+		enemyLevel = 1
+	}
+	if expr == "" {
+		return enemyLevel * defaultMultiplier
+	}
+	switch expr {
+	case "enemy.level * 10":
+		return enemyLevel * 10
+	case "enemy.level * 2":
+		return enemyLevel * 2
+	case "enemy.level":
+		return enemyLevel
+	default:
+		if strings.Contains(expr, "enemy.level *") {
+			parts := strings.Split(expr, "*")
+			if len(parts) == 2 {
+				n, err := strconv.Atoi(strings.TrimSpace(parts[1]))
+				if err == nil {
+					return enemyLevel * n
+				}
+			}
+		}
+		if strings.Contains(expr, "enemy.level") {
+			return enemyLevel * defaultMultiplier
+		}
+		return enemyLevel * defaultMultiplier
+	}
 }

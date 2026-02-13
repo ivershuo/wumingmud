@@ -244,24 +244,26 @@ type Engine struct {
 }
 
 type Repositories struct {
-	Player  *storage.PlayerRepository
-	Session *storage.SessionRepository
-	Guild   *storage.GuildRepository
-	Quest   *storage.QuestRepository
-	Chat    *storage.ChatRepository
-	World   *storage.WorldStateRepository
-	Combat  *storage.CombatLogRepository
+	Player    *storage.PlayerRepository
+	Session   *storage.SessionRepository
+	Guild     *storage.GuildRepository
+	Quest     *storage.QuestRepository
+	Inventory *storage.InventoryRepository
+	Chat      *storage.ChatRepository
+	World     *storage.WorldStateRepository
+	Combat    *storage.CombatLogRepository
 }
 
 func New(db *storage.DB, worldCfg *config.WorldConfig) *Engine {
 	repos := &Repositories{
-		Player:  storage.NewPlayerRepository(db),
-		Session: storage.NewSessionRepository(db),
-		Guild:   storage.NewGuildRepository(db),
-		Quest:   storage.NewQuestRepository(db),
-		Chat:    storage.NewChatRepository(db),
-		World:   storage.NewWorldStateRepository(db),
-		Combat:  storage.NewCombatLogRepository(db),
+		Player:    storage.NewPlayerRepository(db),
+		Session:   storage.NewSessionRepository(db),
+		Guild:     storage.NewGuildRepository(db),
+		Quest:     storage.NewQuestRepository(db),
+		Inventory: storage.NewInventoryRepository(db),
+		Chat:      storage.NewChatRepository(db),
+		World:     storage.NewWorldStateRepository(db),
+		Combat:    storage.NewCombatLogRepository(db),
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

@@ -1,0 +1,73 @@
+quest:
+  id: letter_to_shaolin
+  name: 送信少林
+  description: 洛阳城的老神托你将一封密信送往少林寺。
+  giver: laoshen
+  giver_location: luoyang_city
+  stages:
+    - id: receive_letter
+      description: 从老沈处取得密信。
+      objectives:
+        - type: receive_item
+          target: letter
+          count: 1
+    - id: deliver_to_shaolin
+      description: 将密信送至少林寺的僧人。
+      objectives:
+        - type: deliver_item
+          target: letter
+          count: 1
+          target_npc: shaolin_monk
+          target_location: shaolin_temple
+  rewards:
+    experience: 150
+    items:
+      - id: shaolin_robe
+        count: 1
+    faction_reputation:
+      - faction: shaolin
+        amount: 10
+  min_level: 5
+  prerequisites:
+    - quest: tutorial
+---
+quest:
+  id: forest_herbs
+  name: 林中采药
+  description: 新手村的村长需要一些生长在野林深处的草药来救治村民。
+  giver: village_elder
+  giver_location: newbie_village
+  stages:
+    - id: gather_herbs
+      description: 在野林中采集10株草药。
+      objectives:
+        - type: gather_item
+          target: herbs
+          count: 10
+          location: wild_forest
+    - id: return_to_elder
+      description: 将采集到的草药交给村长。
+      objectives:
+        - type: deliver_item
+          target: herbs
+          count: 10
+          target_npc: village_elder
+          target_location: newbie_village
+  rewards:
+    experience: 100
+    items:
+      - id: health_potion
+        count: 3
+      - id: beginner_armor
+        count: 1
+  min_level: 2
+---
+quest:
+  id: market_dispute
+  name: 市集纷争
+  description: 东市集的商人被一群地痞骚扰，他请求你帮忙解决麻烦。
+  giver: merchant
+  giver_location: east_market
+  stages:
+    - id: defeat_thugs
+      description: east

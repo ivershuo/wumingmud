@@ -2,6 +2,8 @@
 
 无名江湖服务端是一个基于 Go 的 MUD 游戏后端，提供 WebSocket 会话、核心玩法逻辑、持久化与可选 LLM 能力。
 
+> 提示：可以使用[wumingmud-tui](https://www.npmjs.com/package/wumingmud)客户端进行游戏体验。
+
 ## 技术栈
 - Go 1.21+
 - SQLite 3 + GORM
@@ -94,6 +96,8 @@ go run cmd/main.go
 ./scripts/lint.sh     # 格式化 + 静态检查
 ./scripts/migrate.sh  # 数据迁移
 ./scripts/backup.sh   # 备份数据库
+./scripts/world-check.sh # 世界配置检查（引用/可达性/任务关联）
+./scripts/world-gen.sh   # 使用 LLM 生成世界配置草案
 ```
 
 ## 配置说明
@@ -115,6 +119,31 @@ go run cmd/main.go
 - 战斗叙事链路看：
 - `llm.combat.success`（命中）
 - `llm.combat.failed` / `llm.combat.empty` / `llm.combat.skipped`（降级原因）
+
+## 世界配置生成与检查
+
+### 1) 批量生成剧情/NPC/任务
+
+```bash
+./scripts/world-gen.sh --kind quest --count 5 --theme "金庸武侠，偏江湖恩怨"
+./scripts/world-gen.sh --kind location --count 3
+./scripts/world-gen.sh --kind npc --count 8 --output world/generated/npcs_batch.yaml
+```
+
+- 生成结果默认写到 `world/generated/`
+- `--kind` 支持：`quest|location|npc|item|faction`
+- 依赖 `LLM_ENABLED=true` 与有效 `LLM_API_KEY`
+
+### 2) 批量检查配置
+
+```bash
+./scripts/world-check.sh
+./scripts/world-check.sh --strict
+./scripts/world-check.sh --world-dir ./world
+```
+
+- 默认校验：位置/NPC 双向引用、任务依赖与奖励引用、安全区一致性、地点可达性
+- `--strict` 会将 warning 也视为失败
 
 ## 试验性生产建议
 - 使用 `systemd` 运行服务，启用自动重启（模板已提供）

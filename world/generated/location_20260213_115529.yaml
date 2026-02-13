@@ -1,0 +1,37 @@
+locations:
+  - id: bamboo_forest
+    name: 青竹林
+    title: 一片幽静的竹林
+    description: 翠竹成海，微风拂过，竹叶沙沙作响。林间小径蜿蜒，偶有鸟鸣，显得格外清幽。传闻此地常有高人隐居，或可觅得机缘。
+    exits:
+      north: luoyang_city
+      south: wild_forest
+    npcs:
+      - id: bamboo_hermit
+        name: 竹隐客
+        title: 一位在竹林中静坐的老者
+        description: 老者须发皆白，身着青衫，盘坐于一块青石之上，双目微闭，似在吐纳练气，周身气息与竹林融为一体。
+        dialogue:
+          greet: 少侠步履轻盈，根骨不俗。来此清静之地，所为何事？
+          topics:
+            - topic: 竹林
+              response: 此竹海已伴老夫三十载春秋。竹性直，心空，节贞，恰如武道。你若静心，或能从中悟得一二。
+            - topic: 机缘
+              response: 缘起缘灭，皆由心定。东去三里，有一“听涛崖”，崖下寒潭中或有你寻之物。不过潭水冰冷刺骨，非内力深厚者难以久持。
+    items:
+      - id: green_bamboo_staff
+        name: 翠竹杖
+        title: 一根坚韧的竹杖
+        description: 由多年老竹精心打磨而成，通体碧绿，入手温润，轻重合宜，既可助行路，亦可作防身兵器。
+  - id: broken_bridge_inn
+    name: 断桥客栈
+    title: 一座位于断桥旁的荒废客栈
+    description: 客栈傍水而建，门前木桥早已断裂，仅剩半截桥桩。建筑虽显破败，但厅堂内桌椅尚全，常有江湖过客在此暂歇，交换各路消息。
+    exits:
+      west: north_gate
+      east: wild_forest
+    npcs:
+      - id: innkeeper_wu
+        name: 吴掌柜
+        title: 客栈掌柜，眼神精明
+        description: 一个中年汉子，围着旧围裙，正在擦拭柜台。他看似普通的生意

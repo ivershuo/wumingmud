@@ -1,0 +1,39 @@
+npcs:
+  - id: wandering_swordsman
+    name: 游侠
+    title: 浪迹天涯的剑客
+    description: 一位风尘仆仆的剑客，眼神锐利，腰间佩着一柄古朴的长剑。
+    location: north_gate
+    dialogue:
+      default: 江湖路远，小兄弟，万事小心。
+      topics:
+        - topic: 江湖
+          response: 江湖不是打打杀杀，是人情世故。但若没有一身本事，连讲人情的资格都没有。
+        - topic: 少林
+          response: 天下武功出少林，此话不假。但江湖之大，奇人异士辈出，也未必都逊于少林。
+        - topic: 武当
+          response: 武当以柔克刚，内家功夫独步天下。张三丰真人，乃当世活神仙。
+    faction: null
+    quests_given: []
+    quests_involved: []
+  - id: tea_house_storyteller
+    name: 说书人
+    title: 茶馆说书先生
+    description: 一位清瘦的老者，坐在茶馆角落，面前一壶清茶，正绘声绘色地讲述着江湖轶事。
+    location: east_market
+    dialogue:
+      default: 客官，来听一段？今日讲的是“华山论剑”。
+      topics:
+        - topic: 华山论剑
+          response: 话说当年东邪、西毒、南帝、北丐、中神通，五位绝世高手于华山之巅比武论剑，争夺《九阴真经》...那真是惊天地，泣鬼神！
+        - topic: 江湖传闻
+          response: 听说最近黑木崖附近不太平，似有魔教余孽活动。官府和各大门派都派人去查探了。
+        - topic: 新手村
+          response: 往南走有个小村子，民风淳朴，是许多少侠初入江湖的起点。村里的长者见识广博，不妨去请教。
+    faction: null
+    quests_given: []
+    quests_involved: []
+  - id: shaolin_disciplinarian
+    name: 戒律僧
+    title: 少林戒律院僧人
+    description: 一位面容严肃的僧人，手持戒棍，目光如电，
