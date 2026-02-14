@@ -145,6 +145,24 @@ go run cmd/main.go
 - 默认校验：位置/NPC 双向引用、任务依赖与奖励引用、安全区一致性、地点可达性
 - `--strict` 会将 warning 也视为失败
 
+### 3) 地图编辑器（v2，资产库 + 编排 + 发布）
+
+```bash
+go run ./cmd/worldeditor --world-dir ./world --addr 127.0.0.1:8091
+```
+
+- 打开 `http://127.0.0.1:8091/`
+- 工作区文件：`world/editor/workspace.yaml`
+- 资产库：独立管理 `location|npc|quest` 三类资产（JSON 编辑）
+- 编排层：连接地点、放置 NPC、将任务绑定到 NPC
+- 可视化预览：实时渲染地图节点与连线，点击节点联动表单，拖拽节点自动保存布局
+- 校验：点击 `Validate` 执行世界一致性校验（同 `worldcheck` 规则）
+- 发布：点击 `Publish` 导出到现有 schema
+- `world/config/locations.yaml`
+- `world/config/npcs.yaml`
+- `world/quests/editor_*.yaml`
+- LLM 生成：`Generate by LLM` 会按资产类型生成结构化 JSON（未配置 LLM 时自动回退模板）
+
 ## 试验性生产建议
 - 使用 `systemd` 运行服务，启用自动重启（模板已提供）
 - 通过 `nginx` 反代并保留 WebSocket 升级头（模板已提供，含 HTTPS/WSS）

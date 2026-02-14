@@ -54,6 +54,8 @@ locations:
     exits:
       south:
         target: "luoyang_city"
+      north:
+        target: "shaolin_gate"
 
     npcs:
       - "city_guard"
@@ -69,6 +71,8 @@ locations:
     exits:
       west:
         target: "luoyang_city"
+      south:
+        target: "training_ground"
 
     npcs:
       - "merchant"
@@ -101,6 +105,10 @@ locations:
     exits:
       north:
         target: "shaolin_temple"
+      south:
+        target: "north_gate"
+      west:
+        target: "wild_forest"
 
     npcs: []
       
@@ -114,6 +122,8 @@ locations:
     type: "dangerous"
     
     exits:
+      east:
+        target: "shaolin_gate"
       south:
         target: "luoyang_city"
         
@@ -124,3 +134,17 @@ locations:
         name: "野狼"
         level: 3
         respawn_time: 60
+
+  training_ground:
+    id: "training_ground"
+    name: "练功场"
+    description: |
+      城郊一片平整空地，立着木人桩与沙袋。
+      初入江湖之人常来此熟悉拳脚与兵刃。
+    type: "safe"
+
+    exits:
+      north:
+        target: "east_market"
+
+    npcs: []

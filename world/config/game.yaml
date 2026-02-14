@@ -50,8 +50,12 @@ game:
     level_diff_limit: 10
     safe_zones:
       - "newbie_village"
+      - "luoyang_city"
+      - "north_gate"
+      - "east_market"
+      - "training_ground"
+      - "shaolin_gate"
       - "shaolin_temple"
-      - "wudang_hall"
       
   # 帮派系统（简化版）
   guild:

@@ -1,0 +1,92 @@
+version: v1
+assets:
+    locations:
+        xxx:
+            id: xxx
+            name: xxx
+            description: ""
+            type: safe
+            exits: {}
+            features: []
+            npcs: []
+            mobs: []
+        神庙:
+            id: 神庙
+            name: 神庙
+            description: LLM disabled fallback asset
+            type: safe
+            exits: {}
+            features: []
+            npcs: []
+            mobs: []
+    npcs:
+        大侠:
+            id: 大侠
+            name: 大侠
+            title: ""
+            description: ""
+            level: 1
+            hp: 100
+            faction: ""
+            location: ""
+            dialogue:
+                greetings:
+                    - ""
+                topics: {}
+                quests: {}
+            functions: []
+            is_key_npc: false
+            personality:
+                traits: []
+                background: ""
+                speech_style: ""
+            shop: null
+    quests:
+        取经:
+            id: 取经
+            name: 取经
+            description: LLM disabled fallback asset
+            prerequisites:
+                level:
+                    min: 1
+                completed: []
+                factions: []
+            stages: []
+            rewards:
+                exp: 0
+                gold: 0
+                items: []
+                reputation: {}
+            fail_conditions: []
+            time_limit: 0
+            repeatable: false
+composition:
+    locations:
+        xxx:
+            asset_id: xxx
+            exits:
+                east: 神庙
+            npcs:
+                - 大侠
+        神庙:
+            asset_id: 神庙
+            exits:
+                west: xxx
+            npcs: []
+    npcs:
+        大侠:
+            asset_id: 大侠
+            location: xxx
+            quest_ids:
+                - 取经
+    quests:
+        取经:
+            asset_id: 取经
+            enabled: true
+    layout:
+        xxx:
+            x: 82
+            "y": 78
+        神庙:
+            x: 331
+            "y": 100

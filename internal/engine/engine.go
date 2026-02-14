@@ -241,6 +241,7 @@ type Engine struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	tickInt  time.Duration
+	done     chan struct{}
 }
 
 type Repositories struct {
@@ -277,16 +278,20 @@ func New(db *storage.DB, worldCfg *config.WorldConfig) *Engine {
 		ctx:      ctx,
 		cancel:   cancel,
 		tickInt:  time.Duration(worldCfg.Game.Offline.StandbyDuration) * time.Second,
+		done:     make(chan struct{}),
 	}
 }
 
 func (e *Engine) Run() {
 	fmt.Println("Game engine started")
+	defer close(e.done)
+
+	if e.tickInt <= 0 {
+		e.tickInt = time.Second
+	}
 
 	ticker := time.NewTicker(e.tickInt)
 	defer ticker.Stop()
-
-	go e.bus.Process(e.ctx)
 
 	for {
 		select {
@@ -303,6 +308,11 @@ func (e *Engine) Run() {
 
 func (e *Engine) Stop() {
 	e.cancel()
+	select {
+	case <-e.done:
+	case <-time.After(2 * time.Second):
+		fmt.Println("Game engine stop timeout")
+	}
 }
 
 func (e *Engine) GetWorldState() *WorldState {

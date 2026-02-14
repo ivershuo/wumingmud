@@ -89,3 +89,75 @@ npcs:
       - "quest_giver"
       
     is_key_npc: true
+
+  village_guard:
+    id: "village_guard"
+    name: "村口护卫"
+    title: "新手村巡逻队"
+    description: "一名精神抖擞的护卫，负责维持村口秩序"
+    level: 12
+    hp: 240
+    faction: "neutral"
+    location: "newbie_village"
+
+    dialogue:
+      greetings:
+        - "少侠初来乍到，路上多加小心。"
+        - "村外不太平，若要出村请做好准备。"
+
+    functions: []
+
+  city_guard:
+    id: "city_guard"
+    name: "城门守卫"
+    title: "洛阳巡城司"
+    description: "披甲执戟，神色严谨，负责巡视洛阳城与北门"
+    level: 18
+    hp: 360
+    faction: "neutral"
+    location: "luoyang_city"
+
+    dialogue:
+      greetings:
+        - "洛阳重地，切勿滋事。"
+        - "若要北行，先检查行囊。"
+
+    functions: []
+
+  abbot:
+    id: "abbot"
+    name: "方丈"
+    title: "少林方丈"
+    description: "眉目慈和、气度沉稳的高僧，坐镇少林大殿"
+    level: 60
+    hp: 2000
+    faction: "shaolin"
+    location: "shaolin_temple"
+
+    dialogue:
+      greetings:
+        - "阿弥陀佛，施主远来辛苦。"
+        - "武学之道，先修其心。"
+
+    functions:
+      - "quest_giver"
+
+    is_key_npc: true
+
+  master_hui:
+    id: "master_hui"
+    name: "慧明大师"
+    title: "少林武僧教头"
+    description: "身形魁梧、目光如炬，负责寺中弟子武学教习"
+    level: 45
+    hp: 1400
+    faction: "shaolin"
+    location: "shaolin_temple"
+
+    dialogue:
+      greetings:
+        - "拳脚兵刃，皆需勤练不辍。"
+        - "若想精进，先稳住下盘。"
+
+    functions:
+      - "trainer"

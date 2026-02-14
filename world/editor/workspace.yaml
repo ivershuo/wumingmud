@@ -1,0 +1,677 @@
+version: v1
+assets:
+    locations:
+        east_market:
+            id: east_market
+            name: 东市
+            description: |-
+                市集喧闹，叫卖声此起彼伏。
+                各色货摊沿街排开，江湖客常在此补给盘缠。
+            type: safe
+            exits: {}
+            features: []
+            npcs:
+                - merchant
+            mobs: []
+        luoyang_city:
+            id: luoyang_city
+            name: 洛阳城
+            description: |
+                繁华的洛阳城，人来人往，车水马龙。
+                这里是中原的交通枢纽，也是各路英雄聚集之地。
+                街道两旁店铺林立，酒旗飘扬。
+            type: safe
+            exits:
+                east:
+                    target: east_market
+                    description: ""
+                north:
+                    target: north_gate
+                    description: ""
+                west:
+                    target: newbie_village
+                    description: ""
+            features: []
+            npcs:
+                - laoshen
+                - merchant
+                - city_guard
+            mobs: []
+        newbie_village:
+            id: newbie_village
+            name: 新手村
+            description: |
+                一个宁静的小村庄，炊烟袅袅。
+                这里是初入江湖的侠客们的起点，村长和村民们都很友好。
+            type: safe
+            exits:
+                east:
+                    target: luoyang_city
+                    description: 一条通往洛阳的大路
+            features:
+                - respawn_point
+                - newbie_protection
+            npcs:
+                - village_elder
+                - village_guard
+            mobs: []
+        north_gate:
+            id: north_gate
+            name: 洛阳北门
+            description: |
+                高大的城门巍然矗立，城砖上留有风霜痕迹。
+                往来行旅在此出入，守军巡查不辍。
+            type: safe
+            exits:
+                north:
+                    target: shaolin_gate
+                    description: ""
+                south:
+                    target: luoyang_city
+                    description: ""
+            features: []
+            npcs:
+                - city_guard
+            mobs: []
+        shaolin_gate:
+            id: shaolin_gate
+            name: 少林山门
+            description: |
+                山门外古木参天，石阶蜿蜒向下。
+                往来香客与武林人士在此驻足整衣，心生敬意。
+            type: safe
+            exits:
+                north:
+                    target: shaolin_temple
+                    description: ""
+                south:
+                    target: north_gate
+                    description: ""
+                west:
+                    target: wild_forest
+                    description: ""
+            features: []
+            npcs: []
+            mobs: []
+        shaolin_temple:
+            id: shaolin_temple
+            name: 少林寺
+            description: |
+                千年古刹，庄严肃穆。
+                钟声悠扬，香火缭绕。
+                这里是天下武学的圣地，无数武林人士向往的修行之地。
+            type: safe
+            exits:
+                south:
+                    target: shaolin_gate
+                    description: ""
+            features: []
+            npcs:
+                - abbot
+                - master_hui
+            mobs: []
+        training_ground:
+            id: training_ground
+            name: 练功场
+            description: |
+                城郊一片平整空地，立着木人桩与沙袋。
+                初入江湖之人常来此熟悉拳脚与兵刃。
+            type: safe
+            exits:
+                north:
+                    target: east_market
+                    description: ""
+            features: []
+            npcs: []
+            mobs: []
+        wild_forest:
+            id: wild_forest
+            name: 野狼林
+            description: |
+                阴森的树林，不时传来阵阵狼嚎。
+                这里是洛阳城外的一片荒地，常有野兽出没。
+                建议新手不要单独前往。
+            type: dangerous
+            exits:
+                east:
+                    target: shaolin_gate
+                    description: ""
+                south:
+                    target: luoyang_city
+                    description: ""
+            features: []
+            npcs: []
+            mobs:
+                - id: wolf
+                  name: 野狼
+                  level: 3
+                  respawn_time: 60
+    npcs:
+        abbot:
+            id: abbot
+            name: 方丈
+            title: 少林方丈
+            description: 眉目慈和、气度沉稳的高僧，坐镇少林大殿
+            level: 60
+            hp: 2000
+            faction: shaolin
+            location: shaolin_temple
+            dialogue:
+                greetings:
+                    - 阿弥陀佛，施主远来辛苦。
+                    - 武学之道，先修其心。
+                topics: {}
+                quests: {}
+            functions:
+                - quest_giver
+            is_key_npc: true
+            personality:
+                traits: []
+                background: ""
+                speech_style: ""
+            shop: null
+        city_guard:
+            id: city_guard
+            name: 城门守卫
+            title: 洛阳巡城司
+            description: 披甲执戟，神色严谨，负责巡视洛阳城与北门
+            level: 18
+            hp: 360
+            faction: neutral
+            location: luoyang_city
+            dialogue:
+                greetings:
+                    - 洛阳重地，切勿滋事。
+                    - 若要北行，先检查行囊。
+                topics: {}
+                quests: {}
+            functions: []
+            is_key_npc: false
+            personality:
+                traits: []
+                background: ""
+                speech_style: ""
+            shop: null
+        laoshen:
+            id: laoshen
+            name: 老沈
+            title: 酒馆掌柜
+            description: 一位看起来很和蔼的老者，眼神中透着精明
+            level: 50
+            hp: 1000
+            faction: neutral
+            location: luoyang_city
+            dialogue:
+                greetings:
+                    - 客官，喝点什么？
+                    - 今天天气不错啊。
+                    - 老朽这里有上好的女儿红。
+                topics:
+                    任务:
+                        - 江湖上最近不太平，少侠可有兴趣帮忙？
+                        - 老朽这里倒是有件事想拜托少侠。
+                    武功:
+                        - 老朽只是个开酒馆的，不懂武功。
+                        - 不过听说少林的易筋经很厉害。
+                    江湖:
+                        - 这江湖啊，水深着呢。
+                        - 少侠年纪轻轻，行事要多加小心。
+                quests:
+                    tutorial:
+                        start: 少侠初入江湖，老朽倒是可以指点一二...
+                        progress: 少侠加油，这江湖还等着你去闯荡呢。
+                        complete: 不错不错，少侠果然是可造之材。
+            functions:
+                - heal
+                - storage
+                - quest_giver
+            is_key_npc: true
+            personality:
+                traits:
+                    - wise
+                    - friendly
+                    - mysterious
+                background: 年轻时曾游历江湖，见识广博
+                speech_style: 说话慢条斯理，喜欢引用典故
+            shop: null
+        master_hui:
+            id: master_hui
+            name: 慧明大师
+            title: 少林武僧教头
+            description: 身形魁梧、目光如炬，负责寺中弟子武学教习
+            level: 45
+            hp: 1400
+            faction: shaolin
+            location: shaolin_temple
+            dialogue:
+                greetings:
+                    - 拳脚兵刃，皆需勤练不辍。
+                    - 若想精进，先稳住下盘。
+                topics: {}
+                quests: {}
+            functions:
+                - trainer
+            is_key_npc: false
+            personality:
+                traits: []
+                background: ""
+                speech_style: ""
+            shop: null
+        merchant:
+            id: merchant
+            name: 王掌柜
+            title: 杂货商人
+            description: 一个满脸堆笑的商人
+            level: 10
+            hp: 0
+            faction: ""
+            location: luoyang_city
+            dialogue:
+                greetings:
+                    - 客官，来看看有什么需要的？
+                    - 本店应有尽有，价格公道！
+                topics: {}
+                quests: {}
+            functions:
+                - shop
+            is_key_npc: false
+            personality:
+                traits: []
+                background: ""
+                speech_style: ""
+            shop:
+                items:
+                    - id: health_potion
+                      price: 50
+                      stock: 100
+                      restock_time: 3600
+                    - id: mana_potion
+                      price: 50
+                      stock: 100
+                      restock_time: 3600
+        village_elder:
+            id: village_elder
+            name: 村长
+            title: 新手村村长
+            description: 一位慈祥的老人，守护着这个村庄
+            level: 30
+            hp: 0
+            faction: ""
+            location: newbie_village
+            dialogue:
+                greetings:
+                    - 年轻人，欢迎来到新手村。
+                    - 这里是一个安全的地方，你可以在这里熟悉江湖。
+                topics: {}
+                quests: {}
+            functions:
+                - quest_giver
+            is_key_npc: true
+            personality:
+                traits: []
+                background: ""
+                speech_style: ""
+            shop: null
+        village_guard:
+            id: village_guard
+            name: 村口护卫
+            title: 新手村巡逻队
+            description: 一名精神抖擞的护卫，负责维持村口秩序
+            level: 12
+            hp: 240
+            faction: neutral
+            location: newbie_village
+            dialogue:
+                greetings:
+                    - 少侠初来乍到，路上多加小心。
+                    - 村外不太平，若要出村请做好准备。
+                topics: {}
+                quests: {}
+            functions: []
+            is_key_npc: false
+            personality:
+                traits: []
+                background: ""
+                speech_style: ""
+            shop: null
+    quests:
+        tutorial:
+            id: tutorial
+            name: 初入江湖
+            description: 老沈似乎有话要对你说...
+            prerequisites:
+                level:
+                    max: 5
+                    min: 1
+                completed: []
+                factions: []
+            stages:
+                - id: talk_laoshen
+                  name: 酒馆对话
+                  description: 与洛阳酒馆的老沈对话
+                  type: talk
+                  conditions:
+                    - type: npc_dialogue
+                      npc_id: laoshen
+                      location_id: ""
+                      target: ""
+                      count: 0
+                      item_id: ""
+                      flag: ""
+                      value: false
+                  actions:
+                    - type: dialogue
+                      npc_id: laoshen
+                      text: 年轻人，江湖险恶，你可要小心啊。不如先去练功场练练身手？
+                      target: ""
+                      narrative: ""
+                  next_stage: go_training
+                - id: go_training
+                  name: 前往练功场
+                  description: 前往洛阳城外的练功场
+                  type: move
+                  conditions:
+                    - type: location
+                      npc_id: ""
+                      location_id: training_ground
+                      target: ""
+                      count: 0
+                      item_id: ""
+                      flag: ""
+                      value: false
+                  actions:
+                    - type: narrative
+                      npc_id: ""
+                      text: 你来到了练功场，这里有一些木人桩供人练习。
+                      target: ""
+                      narrative: ""
+                  next_stage: defeat_dummy
+                - id: defeat_dummy
+                  name: 击败木人桩
+                  description: 击败练功场上的木人桩
+                  type: combat
+                  conditions:
+                    - type: combat_win
+                      npc_id: ""
+                      location_id: ""
+                      target: wood_dummy
+                      count: 1
+                      item_id: ""
+                      flag: ""
+                      value: false
+                  actions:
+                    - type: combat
+                      npc_id: ""
+                      text: ""
+                      target: wood_dummy
+                      narrative: ""
+                  next_stage: return_laoshen
+                - id: return_laoshen
+                  name: 回报老沈
+                  description: 回到洛阳酒馆向老沈汇报
+                  type: talk
+                  conditions:
+                    - type: npc_dialogue
+                      npc_id: laoshen
+                      location_id: ""
+                      target: ""
+                      count: 0
+                      item_id: ""
+                      flag: ""
+                      value: false
+                  actions:
+                    - type: dialogue
+                      npc_id: laoshen
+                      text: 不错不错，少侠果然是可造之材。这把剑送给你，希望你在江湖上能有所作为。
+                      target: ""
+                      narrative: ""
+                  next_stage: ""
+            rewards:
+                exp: 100
+                gold: 50
+                items:
+                    - id: beginner_sword
+                      quantity: 1
+                reputation:
+                    laoshen: 10
+            fail_conditions: []
+            time_limit: 0
+            repeatable: false
+        送信:
+            id: 送信
+            name: 给少林方丈送信
+            description: 受人之托，将一封密信送至少林寺方丈手中。少林寺戒备森严，需小心行事。
+            prerequisites:
+                level: {}
+                completed: []
+                factions: []
+            stages:
+                - id: stage_1
+                  name: ""
+                  description: 前往少林寺山门
+                  type: talk
+                  conditions:
+                    - type: ""
+                      npc_id: ""
+                      location_id: ""
+                      target: ""
+                      count: 0
+                      item_id: ""
+                      flag: ""
+                      value: false
+                  actions: []
+                  next_stage: ""
+                - id: stage_2
+                  name: ""
+                  description: 通过少林寺守卫盘查
+                  type: talk
+                  conditions:
+                    - type: ""
+                      npc_id: ""
+                      location_id: ""
+                      target: ""
+                      count: 0
+                      item_id: ""
+                      flag: ""
+                      value: false
+                    - type: ""
+                      npc_id: ""
+                      location_id: ""
+                      target: ""
+                      count: 0
+                      item_id: ""
+                      flag: ""
+                      value: false
+                  actions: []
+                  next_stage: ""
+                - id: stage_3
+                  name: ""
+                  description: 寻找方丈禅房
+                  type: talk
+                  conditions:
+                    - type: ""
+                      npc_id: ""
+                      location_id: ""
+                      target: ""
+                      count: 0
+                      item_id: ""
+                      flag: ""
+                      value: false
+                  actions: []
+                  next_stage: ""
+                - id: stage_4
+                  name: ""
+                  description: 将密信交给方丈
+                  type: talk
+                  conditions:
+                    - type: ""
+                      npc_id: ""
+                      location_id: ""
+                      target: ""
+                      count: 0
+                      item_id: ""
+                      flag: ""
+                      value: false
+                    - type: ""
+                      npc_id: ""
+                      location_id: ""
+                      target: ""
+                      count: 0
+                      item_id: ""
+                      flag: ""
+                      value: false
+                  actions: []
+                  next_stage: ""
+            rewards:
+                exp: 500
+                gold: 0
+                items: []
+                reputation:
+                    少林: 20
+            fail_conditions:
+                - type: ""
+                  npc_id: ""
+                  location_id: ""
+                  target: ""
+                  item_id: ""
+                  count: 0
+                  flag: ""
+                  value: false
+                - type: ""
+                  npc_id: ""
+                  location_id: ""
+                  target: ""
+                  item_id: ""
+                  count: 0
+                  flag: ""
+                  value: false
+                - type: ""
+                  npc_id: ""
+                  location_id: ""
+                  target: ""
+                  item_id: ""
+                  count: 0
+                  flag: ""
+                  value: false
+            time_limit: 3600
+            repeatable: false
+composition:
+    locations:
+        east_market:
+            asset_id: east_market
+            exits:
+                south: training_ground
+                west: wild_forest
+            npcs:
+                - merchant
+        luoyang_city:
+            asset_id: luoyang_city
+            exits:
+                east: east_market
+                north: north_gate
+                west: newbie_village
+            npcs:
+                - merchant
+        newbie_village:
+            asset_id: newbie_village
+            exits:
+                east: luoyang_city
+            npcs:
+                - village_guard
+        north_gate:
+            asset_id: north_gate
+            exits:
+                north: shaolin_gate
+                south: luoyang_city
+                west: wild_forest
+            npcs: []
+        shaolin_gate:
+            asset_id: shaolin_gate
+            exits:
+                north: shaolin_temple
+                south: north_gate
+                west: wild_forest
+            npcs:
+                - village_elder
+        shaolin_temple:
+            asset_id: shaolin_temple
+            exits:
+                south: shaolin_gate
+            npcs:
+                - master_hui
+        training_ground:
+            asset_id: training_ground
+            exits:
+                north: east_market
+            npcs: []
+        wild_forest:
+            asset_id: wild_forest
+            exits:
+                east: north_gate
+                south: luoyang_city
+            npcs:
+                - city_guard
+                - abbot
+                - laoshen
+    npcs:
+        abbot:
+            asset_id: abbot
+            location: wild_forest
+            quest_ids: []
+        city_guard:
+            asset_id: city_guard
+            location: wild_forest
+            quest_ids: []
+        laoshen:
+            asset_id: laoshen
+            location: wild_forest
+            quest_ids:
+                - 送信
+        master_hui:
+            asset_id: master_hui
+            location: shaolin_temple
+            quest_ids: []
+        merchant:
+            asset_id: merchant
+            location: luoyang_city
+            quest_ids: []
+        village_elder:
+            asset_id: village_elder
+            location: shaolin_gate
+            quest_ids: []
+        village_guard:
+            asset_id: village_guard
+            location: newbie_village
+            quest_ids: []
+    quests:
+        tutorial:
+            asset_id: tutorial
+            enabled: true
+        送信:
+            asset_id: 送信
+            enabled: true
+    layout:
+        east_market:
+            x: 72
+            "y": 83
+        luoyang_city:
+            x: 369
+            "y": 76
+        newbie_village:
+            x: 380
+            "y": 262
+        north_gate:
+            x: 637
+            "y": 82
+        shaolin_gate:
+            x: 1000
+            "y": 80
+        shaolin_temple:
+            x: 1320
+            "y": 77
+        training_ground:
+            x: 74
+            "y": 261
+        wild_forest:
+            x: 658
+            "y": 269
